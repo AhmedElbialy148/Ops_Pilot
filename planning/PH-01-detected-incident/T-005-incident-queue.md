@@ -3,10 +3,10 @@ id: T-005
 title: Members browse incidents and change their status
 status: pending
 kind: feature
-requirements: ["R-04"]
+requirements: ["R-04","R-03"]
 depends_on: ["T-004"]
 reads: ["docs/API.md","src/server/auth","src/components/ui","Project_Blueprint/ui/OpsPilot.html"]
-writes: ["src/server/incidents","src/app/api/incidents/route.ts","src/app/api/incidents/[id]/route.ts","src/app/(console)/overview/page.tsx","src/app/(console)/incidents/page.tsx","src/app/(console)/incidents/[id]/page.tsx","src/components/incidents","tests/incidents","src/components/shell/nav.ts"]
+writes: ["src/server/incidents","src/app/api/incidents/route.ts","src/app/api/incidents/[id]/route.ts","src/app/(console)/overview/page.tsx","src/app/(console)/incidents/page.tsx","src/app/(console)/incidents/[id]/page.tsx","src/components/incidents","tests/incidents","src/components/shell/nav.ts","src/app/(console)/demo-shop/shop-part.tsx","tests/detection/detection.e2e.ts"]
 resources: []
 owner: null
 attempt: 0
@@ -35,7 +35,8 @@ flowchart TD
 - [ ] AC-04 R-04 (negative) Another workspace's incident ID gives the same 404 as a random ID, on the page and in the API. Check: `npm run test:db -- isolation` (planned)
 - [ ] AC-05 R-04 Loading, empty, no-match and error states each render; the screens pass axe and a keyboard walk at 390 px and 1440 px. Check: `npm run test:e2e -- incidents` (planned)
 - [ ] AC-06 R-04 With 200 incidents and 50,000 logs, the list's p95 over 100 requests is under 500 ms. Check: `npm run perf -- incidents` (planned)
-- [ ] AC-07 R-04 (negative) Changing a closed incident gets 409. Reopening a resolved incident while a newer one for the same failure is active gets 409 `state_conflict` naming the newer one; both keep their status. Check: `npm run test:db -- incidents` (planned)
+- [ ] AC-07 R-04 (negative) Changing a closed incident gets 409. Reopening a resolved incident while a newer one for the same failure is active gets 409 `state_conflict` naming the newer one; both keep their status. A reopen that overlaps an arriving batch neither fails the batch nor leaves two active incidents, because every status change takes the lock described in the detection migration. Check: `npm run test:db -- incidents` (planned)
+- [ ] AC-08 R-03 After breaking the demo shop, the incident named on its card links to that incident's page. Check: `npm run test:e2e -- detection` (planned)
 
 ## Recovery
 Revert the commit. Stored incidents are unaffected.

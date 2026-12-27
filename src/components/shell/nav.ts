@@ -8,5 +8,6 @@ export type NavItem = {
 
 export const NAV: NavItem[] = [
   { label: "Command center", icon: "◫", href: "/overview" },
+  { label: "Demo shop", icon: "◪", href: "/demo-shop" },
   { label: "Integrations (coming soon)", icon: "⌘", ownerOnly: true },
 ];

@@ -29,7 +29,7 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 |---|---|---|---|---|---|---|---|
 | enter-demo | R-01 | `POST /api/session/guest` | anyone | — | 201 | 429 | Anonymous user, workspace, membership, sample data |
 | session | R-01, R-02, R-14 | `GET /api/session` | member | own | 200 | 401 | None. Returns role, expiry and remaining runs |
-| break-shop | R-03 | `POST /api/demo-shop/scenarios/{key}` | member | own demo project | 202 | 404, 429 | Logs, changes, perhaps an incident |
+| break-shop | R-03 | `POST /api/demo-shop/scenarios/{key}` | member | own demo project | 202 | 404, 429 | Logs, changes, perhaps an incident. At most 10 in 5 minutes, and 100 in a guest workspace's lifetime |
 | list-incidents | R-04 | `GET /api/incidents` | member | own workspace | 200 | 422 | None |
 | get-incident | R-04 | `GET /api/incidents/{id}` | member | own workspace | 200 | 404 | None |
 | change-incident-status | R-04 | `PATCH /api/incidents/{id}` | member | own workspace | 200 | 404, 409, 422 | Status, timeline event |
@@ -177,7 +177,7 @@ HTTP/1.1 200 OK
 
 **Purpose:** receive logs from a connected app (R-13).
 **Authorization:** the key decides the project. A project ID in the body is rejected.
-**Input rules:** `batchId`: 1–100 characters, unique per batch. `logs`: 1–500 items, body up to 1 MB. Each log has `timestamp`, `level` (`debug`, `info`, `warn`, `error`, `fatal`), `service` (1–100), `message` (1–8,000) and optional `attributes` (up to 4 KB).
+**Input rules:** `batchId`: 1–100 characters, unique per batch. `logs`: 1–500 items, body up to 1 MB. Each log has `timestamp`, `level` (`debug`, `info`, `warn`, `error`, `fatal`), `service` (1–100), `message` (1–8,000) and optional `attributes` (up to 4 KB, nested at most 20 levels).
 **Effects:** recognised secrets are masked, logs are stored and the rule is applied before the reply. Rules count by the time of arrival, so a wrong clock in the app cannot hide a failure. `fatal` counts as an error.
 **Idempotency:** a repeated `batchId` for the same project returns 202 with `duplicate: true` and stores nothing.
 

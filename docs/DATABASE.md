@@ -194,6 +194,8 @@ Concurrency timeline for I-03, threshold 10, with 6 errors already stored:
 
 Without the lock, two batches of 2 errors could each count 8 and miss the threshold that they reach together.
 
+Lock order for every change to a project's incidents: workspace (shared), project, incident. `private.lock_project` takes the first two, so batches, status changes and deletions cannot deadlock.
+
 Concurrency timeline for I-08:
 
 | t | Tab A | Tab B |

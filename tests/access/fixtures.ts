@@ -7,7 +7,16 @@
  */
 
 /** SQL run for each test guest, with their workspace ID as $1. Every table members can read needs a row. */
-export const ROWS: string[] = [];
+export const ROWS: string[] = [
+  // Ten errors and a change: fills log_events, change_events, incidents and incident_events.
+  `select private.store_batch(
+     id, 'isolation-fixture',
+     (select jsonb_agg(jsonb_build_object('timestamp', now(), 'level', 'error', 'service', 'web', 'message', 'Failed'))
+      from generate_series(1, 10)),
+     jsonb_build_array(jsonb_build_object(
+       'timestamp', now(), 'service', 'web', 'kind', 'deploy', 'reference', '1.0.0', 'summary', 'First version')))
+   from public.projects where workspace_id = $1`,
+];
 
 /** Tables that may exist without a workspace_id column. */
 export const WITHOUT_WORKSPACE_ID = ["guest_creation_attempts", "workspaces"];

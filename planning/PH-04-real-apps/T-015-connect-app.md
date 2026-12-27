@@ -42,6 +42,7 @@ flowchart TD
 - [ ] AC-06 R-13 (negative) With OpsPilot unreachable, the example app keeps serving requests, keeps at most 1,000 unsent logs, and drops the oldest with a count. Check: `npm run test -- send-logs` (planned)
 - [ ] AC-07 R-13 A change record sent by the app appears on that project's incident page and to the agent's change tool. Sending the batch twice stores it once, and an unknown `kind` gets 422. Check: `npm run test:db -- intake` (planned)
 - [ ] AC-08 R-13 (negative) Deleting a project, even while one of its runs is active, leaves 0 rows in every project-owned table and 0 agent checkpoints for it (the test lists tables from the database), and the stopped run writes nothing more. Other projects are unchanged. Check: `npm run test:db -- projects` (planned)
+- [ ] AC-09 R-13 (negative) Secrets printed as text inside a list or object are masked, such as `'set-cookie': [ 'sid=...' ]`, `{"cookies":{"sid":"..."}}` and `{"tokens":["..."]}`, and so are attribute names with a space, such as `DB password`. Ordinary text stays readable: `missingFields: ["password","email"]` and "Too many cookies: 12 found". Check: `npm run test -- mask` (planned)
 
 ## Recovery
 Revoke the project's key to stop intake at once, or revert the commit. Deleting a project removes its logs permanently.
