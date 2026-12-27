@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: session, demo shop and incident operations are built; the rest is planned. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop, incident, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -71,6 +71,12 @@ Uploads up to 4 MB pass through the API, because Vercel's default request limit 
 ## Operation: break-shop
 
 Replies 202 with `opened` (whether this call opened the incident), `incident` (`id`, `number`, `service`, `severity`, `rule`, or null when there are not enough errors yet) and `activity`, the latest error lines.
+
+## Operations: search-knowledge, list-documents
+
+- **Search:** `q` has 1 to 200 characters after trimming; any other parameter is refused. Replies `{ items, degraded }` with at most 10 passages, best match first. Each has `id`, `documentId`, `title`, `location` (such as a heading), `text` and `library` (true for the shared library). No match gives an empty list.
+- **Degraded:** `degraded: true` means that only words were compared, not meaning. This happens when the AI provider fails, takes longer than 4 seconds or has no key. For guests it also happens while `GUEST_RUNS_ENABLED` is not `on`, and after 30 searches by meaning in their workspace. A search counts even if the provider then fails.
+- **List:** replies `{ items }` by title, the workspace's own documents first. Each has `id`, `title`, `library`, `status` (`processing`, `ready`, `failed`) and `createdAt`. It has no pages yet.
 
 ## Operation: start-run
 

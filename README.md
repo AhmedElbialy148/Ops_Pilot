@@ -2,7 +2,7 @@
 
 OpsPilot spots failures in application logs and helps you find the cause. It is in development.
 
-- **Works today:** private demo workspaces, a simulated shop you can break, automatic detection from its logs, and incident screens with the related logs and changes.
+- **Works today:** private demo workspaces, a simulated shop you can break, automatic detection from its logs, incident screens with the related logs and changes, and a searchable runbook library.
 - **Planned:** an AI investigation that links every claim to its evidence, tickets created only after a person approves them, and log intake from real apps.
 
 The [roadmap](planning/ROADMAP.md) has the details. Built with Next.js and Supabase as a single deployment; the investigation will use LangGraph.js.
@@ -32,6 +32,14 @@ To create the owner account, put the hosted values in `.env.production.local`, w
 ```sh
 node --env-file=.env.production.local scripts/create-owner.mjs
 ```
+
+Load the shared runbook library, and run this again whenever its files change:
+
+```sh
+node --env-file=.env.production.local scripts/seed-library.mjs
+```
+
+For search by meaning, set `GOOGLE_API_KEY`. Demo visitors can use it only when `GUEST_RUNS_ENABLED` is `on`; check the provider's terms for your visitors' regions first.
 
 In production mode the session cookie is sent only over HTTPS. Most browsers also allow it on `http://localhost`, but Safari does not.
 

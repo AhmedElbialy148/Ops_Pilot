@@ -18,9 +18,11 @@ export default defineConfig({
   ],
   webServer: {
     command: "node scripts/dev.mjs",
-    env: { PORT: String(port) },
+    // Recorded AI replies, so that tests never call a provider, even when .env.local has a key.
+    env: { PORT: String(port), AI_MODE: "recorded", GUEST_RUNS_ENABLED: "on" },
     url: `http://localhost:${port}/api/health`,
-    reuseExistingServer: !process.env.CI,
+    // A server started by hand could be using a real AI key.
+    reuseExistingServer: false,
     timeout: 240_000,
   },
 });

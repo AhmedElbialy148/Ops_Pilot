@@ -1,9 +1,10 @@
 // Starts the local Supabase stack and the app. Usage: npm run dev:local
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -43,12 +44,31 @@ export function applyMigrations() {
   }
 }
 
+/** What Next.js will read from its settings files. The first file that has a value wins. */
+function settingsFiles(folder) {
+  const files = [".env.development.local", ".env.local", ".env.development", ".env"].map((name) => path.join(folder, name));
+  return Object.assign({}, ...files.filter((file) => existsSync(file)).reverse().map((file) => parseEnv(readFileSync(file, "utf8"))));
+}
+
+/**
+ * AI settings for this computer only. A value in the process environment wins over the settings files. Without a key,
+ * recorded replies are used.
+ * @param {Record<string, string | undefined>} environment
+ */
+export function aiSettings(environment = process.env, folder = root) {
+  const given = { ...settingsFiles(folder), ...environment };
+  return {
+    AI_MODE: given.AI_MODE || (given.GOOGLE_API_KEY ? "live" : "recorded"),
+    GUEST_RUNS_ENABLED: given.GUEST_RUNS_ENABLED || "on",
+  };
+}
+
 function fail(message) {
   console.error(`\nCannot start OpsPilot: ${message}\n`);
   process.exit(1);
 }
 
-function main() {
+async function main() {
   if (!existsSync(path.join(root, "node_modules", "next"))) fail("packages are missing. Run: npm ci");
   if (spawnSync("docker", ["info"], { stdio: "ignore" }).status !== 0) {
     fail("Docker is not running. Start Docker Desktop, then try again.");
@@ -65,11 +85,18 @@ function main() {
   } catch (error) {
     fail(error.message);
   }
+  try {
+    // Loaded here, because it needs the packages checked above.
+    const { seedLibrary } = await import("./seed-library.mjs");
+    await seedLibrary(settings.DATABASE_URL);
+  } catch (error) {
+    fail(`the library could not be loaded. ${error.message}`);
+  }
   const port = process.env.PORT ?? "3100";
   const app = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "dev", "-p", port], {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, ...settings },
+    env: { ...process.env, ...aiSettings(), ...settings },
   });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => app.kill(signal));
   app.on("exit", (code) => process.exit(code ?? 0));

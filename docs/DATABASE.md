@@ -143,6 +143,9 @@ erDiagram
         uuid id PK
         uuid document_id FK
         text locator
+        text body
+        vector embedding
+        text embedding_model
     }
 ```
 
@@ -159,7 +162,7 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Evidence, finding | — | workspace | Agent | No | Snapshot is copied text, so it survives log expiry |
 | Approval | run | workspace | Agent creates; a person decides | Decision only, once | Status: pending, approved, denied, expired, cancelled. Expiry is applied when the approval is read or decided, and by the hourly job |
 | Ticket | approval | workspace | Agent creates; members edit | Yes | Status: open, in_progress, done. `position` orders each column |
-| Document | — | workspace, or none for the shared sample library | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried |
+| Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried |
 | Audit event | — | workspace | All modules | No | Sign-ins, decisions, key changes, denied tools |
 | Guest creation attempt | — | — | Auth | No | Keyed hash of the visitor's address and a time, for the hourly limit |
 | Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces. The per-workspace limits are lifetime counts on the workspace and are deleted with it |
