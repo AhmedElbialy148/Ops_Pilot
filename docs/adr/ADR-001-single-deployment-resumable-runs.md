@@ -1,6 +1,6 @@
 # ADR-001 — Run the agent inside Next.js in resumable segments
 
-Status: proposed
+Status: accepted, based on [the resume experiment](../spikes/runtime.md); the hosted pooler must be confirmed before the first deployment
 Date: 2026-12-27
 Deciders: project owner
 Requirements: R-05, R-07, QA-04

@@ -37,7 +37,7 @@ flowchart TD
 - [ ] AC-02 R-14 (negative) With live runs off, the same visitor is told why, can open the recorded sample from start to finish and search the knowledge base by keyword, and no AI call of any kind is made. Check: `npm run test:e2e -- journey` (planned)
 - [ ] AC-03 R-16 (negative) Every quality figure in the README matches a committed results file; the check fails when a figure is edited. Check: `npm run test -- readme-figures` (planned)
 - [ ] AC-04 R-01 On a clean checkout with no AI key, following only the README starts the app with sample data and the scripted model. Check: `npm run test:e2e -- smoke` from a fresh clone (planned)
-- [ ] AC-05 R-14 The release checklist covers the launch model decision (D-02), the provider's regional terms, the spending cap, bot protection on guest creation, the owner's own deployment steps, and how to roll back. Check: reviewed by the owner
+- [ ] AC-05 R-14 The release checklist covers the launch model decision (D-02), the provider's regional terms, the spending cap, bot protection on guest creation, the owner's own deployment steps, the resume experiment repeated on the hosted database (`spikes/runtime/resume.mjs`), a passing CI run, and how to roll back. Check: reviewed by the owner
 
 ## Recovery
 Turn `GUEST_RUNS_ENABLED` off, or redeploy the previous version.

@@ -160,11 +160,11 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | LangGraph continues a thread with `invoke(null, config)` and raises an error if no checkpoint exists ([docs](https://docs.langchain.com/oss/javascript/langgraph/checkpointers)) | Verified in docs; tested in T-003 |
 | A step containing `interrupt()` restarts from its beginning on resume ([docs](https://docs.langchain.com/oss/javascript/langgraph/interrupts)) | Verified in docs |
 | `PostgresSaver` accepts a custom schema ([reference](https://reference.langchain.com/javascript/langchain-langgraph-checkpoint-postgres/index/PostgresSaver)) | Verified in docs |
-| `PostgresSaver` works through Supabase's transaction pooler, which does not support prepared statements ([docs](https://supabase.com/docs/guides/database/connecting-to-postgres)) | To verify in T-003 |
+| `PostgresSaver` works through Supabase's transaction pooler, which does not support prepared statements ([docs](https://supabase.com/docs/guides/database/connecting-to-postgres)) | Verified locally on Supabase's pooler (T-003); confirm on the hosted project before deploying |
 | `after()` is best-effort and bounded by the route's time limit ([docs](https://nextjs.org/docs/app/api-reference/functions/after)) | Verified in docs |
 | Anonymous users share the `authenticated` database role, are limited to 30 sign-ins per hour per IP by default, and are not deleted automatically ([docs](https://supabase.com/docs/guides/auth/auth-anonymous)) | Verified in docs |
-| Whether Supabase sees the visitor's address or the server's when the server creates guests. If it is the server's, all visitors share one limit | To verify in T-003 |
-| Gemini free quota for the chosen model; Supabase scheduled jobs on the Free plan | To verify in T-003 |
+| Whether Supabase sees the visitor's address or the server's when the server creates guests. If it is the server's, all visitors share one limit | Not verified; check before the first deployment |
+| Gemini free quota for the chosen model; Supabase scheduled jobs on the Free plan | Not verified; check before the first deployment |
 | Gemini free tier: content may be used to improve Google products; the paid service is required when serving the EEA, UK or Switzerland ([terms](https://aistudio.google.com/docs/terms)) | Verified; recheck before launch |
 
 ## Related documents

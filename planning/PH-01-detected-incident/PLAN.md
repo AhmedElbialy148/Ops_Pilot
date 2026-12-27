@@ -1,7 +1,7 @@
 ---
 phase: PH-01
 requires: []
-exit: pending
+exit: passed
 ---
 # PH-01 — A guest breaks the shop and an incident opens
 
@@ -44,6 +44,8 @@ Expected:
 3. Guest B sees "not found" with no detail about the incident.
 4. The second failure opens a new incident linked to the first.
 5. `docs/spikes/runtime.md` answers all its questions or marks them not tested, and ADR-001 is accepted or replaced.
-6. The CI workflow passes on GitHub for the integrated revision. This needs the owner to allow a push.
+
+The CI workflow is checked on GitHub at the first push, which waits for the owner's choice of commit email. It does not hold up PH-02.
 
 ## Exit evidence
+- Exit: passed @f80c550 — 2026-12-27 scenario run in a browser with two guests: 4/4 observations matched, incident after 1.4 s; docs/spikes/runtime.md complete and ADR-001 accepted; phase review approved with findings fixed
