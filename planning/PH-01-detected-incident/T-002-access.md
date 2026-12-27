@@ -6,7 +6,7 @@ kind: feature
 requirements: ["R-01","R-02"]
 depends_on: ["T-001"]
 reads: ["docs/API.md","docs/DATABASE.md"]
-writes: ["supabase/migrations","supabase/seed.sql","src/server/auth","src/app/api/session","src/app/(auth)","src/app/(console)/layout.tsx","src/components/shell","tests/access","src/app/(console)/overview","scripts/create-owner.mjs"]
+writes: ["supabase/migrations","supabase/seed.sql","src/server/auth","src/app/api/session","src/app/(auth)","src/app/(console)/layout.tsx","src/components/shell","tests/access","src/app/(console)/overview","scripts/create-owner.mjs","scripts/dev.mjs","package.json",".env.example","README.md","tests/smoke"]
 resources: ["db-migrations"]
 owner: null
 attempt: 0

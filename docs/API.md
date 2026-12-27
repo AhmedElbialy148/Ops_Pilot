@@ -21,7 +21,7 @@ Machine-readable schema: none; this file is the contract. Request and response s
 | Rate limits | 429 with `Retry-After`. Intake: 60 requests a minute per key | R-13, R-14 |
 | IDs and timestamps | UUIDs; RFC 3339 in UTC | — |
 
-Error codes: `unauthenticated` 401, `workspace_expired` 401, `invalid_key` 401, `forbidden` 403, `ai_not_allowed` 403, `guest_runs_disabled` 403, `not_found` 404, `state_conflict` 409, `already_decided` 409, `approval_expired` 409, `payload_changed` 409, `report_not_ready` 409, `too_large` 413, `validation` 422, `run_limit_reached` 429, `daily_limit_reached` 429, `rate_limited` 429, `provider_unavailable` 503.
+Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, `invalid_key` 401, `forbidden` 403, `ai_not_allowed` 403, `guest_runs_disabled` 403, `not_found` 404, `state_conflict` 409, `already_decided` 409, `approval_expired` 409, `payload_changed` 409, `report_not_ready` 409, `too_large` 413, `validation` 422, `run_limit_reached` 429, `daily_limit_reached` 429, `rate_limited` 429, `internal` 500, `provider_unavailable` 503.
 
 ## Operations
 

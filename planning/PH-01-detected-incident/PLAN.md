@@ -44,5 +44,6 @@ Expected:
 3. Guest B sees "not found" with no detail about the incident.
 4. The second failure opens a new incident linked to the first.
 5. `docs/spikes/runtime.md` answers all its questions or marks them not tested, and ADR-001 is accepted or replaced.
+6. The CI workflow passes on GitHub for the integrated revision. This needs the owner to allow a push.
 
 ## Exit evidence

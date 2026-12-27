@@ -1,0 +1,52 @@
+/* Colors and type from the OpsPilot prototype. Text colors meet WCAG AA on --surface. */
+:root {
+  color-scheme: dark;
+  --bg: #11191c;
+  --surface: #172225;
+  --surface-sunken: #0c1417;
+  --surface-selected: #243a34;
+  --border: #314541;
+  --border-strong: #63817b;
+  --text: #dce8e6;
+  --text-strong: #f0f5f3;
+  --text-muted: #94a9a6;
+  --accent: #c6eb93;
+  --accent-strong: #d4f09d;
+  --on-accent: #1a2a24;
+  --danger: #f2aaa5;
+  --danger-border: #b7736d;
+  --warning: #efbe82;
+  --warning-border: #866d4c;
+  --success: #bee7a8;
+  --success-border: #6c997b;
+  --radius: 8px;
+  --radius-small: 4px;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.6 var(--font-mono);
+}
+
+h1, h2, h3, p { margin: 0; }
+
+h1 {
+  color: var(--text-strong);
+  font: 750 clamp(28px, 5vw, 34px) / 1.15 var(--font-sans);
+  letter-spacing: -0.04em;
+}
+
+a { color: var(--accent); }
+
+:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
