@@ -6,6 +6,7 @@ import { COMPONENTS } from "@/server/demo-shop/vocabulary";
 import { describeRule } from "@/server/intake/intake";
 import type { Emit } from "./events";
 import { investigationGraph, startState, type AgentState } from "./graph";
+import { NO_USAGE } from "./limits";
 import type { Brief } from "./prompts";
 import { postgresStore, type Progress, type Write } from "./store";
 import { CHANGE_MINUTES, LOG_MINUTES, TOOLS, type Toolbox, type ToolName, type ToolScope } from "./tools";
@@ -61,15 +62,19 @@ export async function investigate(options: InvestigateOptions): Promise<Advanced
 
   // Without a checkpoint, continuing with null fails (docs/spikes/runtime.md).
   let input = (await checkpointer.getTuple(config)) ? null : await firstState(run);
-  let state: AgentState | null = null;
+  let now: Progress = { usage: NO_USAGE, partial: false, notices: [] };
   while (true) {
     if (input === null) {
       const saved = await graph.getState(config);
-      state = saved.values as AgentState;
-      await store.saveProgress(progressOf(state));
-      if (saved.next.length === 0) return { status: "finished", ...progressOf(state) };
+      const state = saved.values as Partial<AgentState>;
+      // Empty when a server stopped after the input was saved, but before the graph took it over.
+      if (state.usage) {
+        now = progressOf(state as AgentState);
+        await store.saveProgress(now);
+      }
+      // Not `next`: that is empty too when a server stopped after a step was saved, but before the state that follows it.
+      if (saved.tasks.length === 0) return { status: "finished", ...now };
     }
-    const now = state ? progressOf(state) : progressOf(input!);
     if (signal?.aborted || (await shouldStop?.())) return { status: "stopped", ...now };
     try {
       // One step at a time. LangGraph would otherwise go on to the next step by itself.

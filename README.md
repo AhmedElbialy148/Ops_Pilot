@@ -39,7 +39,7 @@ Load the shared runbook library, and run this again whenever its files change:
 node --env-file=.env.production.local scripts/seed-library.mjs
 ```
 
-For search by meaning, set `GOOGLE_API_KEY`. Demo visitors can use it only when `GUEST_RUNS_ENABLED` is `on`; check the provider's terms for your visitors' regions first.
+For search by meaning, set `GOOGLE_API_KEY`. Demo visitors can use it only when `GUEST_RUNS_ENABLED` is `on`; check the provider's terms for your visitors' regions first. `GUEST_RUNS_PER_DAY` limits the investigations of all demo visitors together (30 unless set).
 
 In production mode the session cookie is sent only over HTTPS. Most browsers also allow it on `http://localhost`, but Safari does not.
 

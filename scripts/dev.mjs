@@ -63,6 +63,15 @@ export function aiSettings(environment = process.env, folder = root) {
   };
 }
 
+/**
+ * The hosted limit of guest runs in a day protects a shared AI key. On this computer, tests and repeated tries would use
+ * it up within minutes.
+ * @param {Record<string, string | undefined>} environment
+ */
+export function dailyRuns(environment = process.env, folder = root) {
+  return { GUEST_RUNS_PER_DAY: environment.GUEST_RUNS_PER_DAY || settingsFiles(folder).GUEST_RUNS_PER_DAY || "1000" };
+}
+
 function fail(message) {
   console.error(`\nCannot start OpsPilot: ${message}\n`);
   process.exit(1);
@@ -96,7 +105,7 @@ async function main() {
   const app = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "dev", "-p", port], {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, ...aiSettings(), ...settings },
+    env: { ...process.env, ...aiSettings(), ...dailyRuns(), ...settings },
   });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => app.kill(signal));
   app.on("exit", (code) => process.exit(code ?? 0));

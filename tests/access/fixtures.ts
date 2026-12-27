@@ -52,7 +52,7 @@ export const ROWS: string[] = [
 ];
 
 /** Tables that may exist without a workspace_id column. */
-export const WITHOUT_WORKSPACE_ID = ["guest_creation_attempts", "workspaces"];
+export const WITHOUT_WORKSPACE_ID = ["guest_creation_attempts", "usage_counters", "workspaces"];
 
 /**
  * Own rows, and rows without a workspace: the shared library. The second half still needs an active workspace, so an

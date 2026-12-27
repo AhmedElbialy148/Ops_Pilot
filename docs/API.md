@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: session, demo shop, incident, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop, incident, run, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -33,9 +33,9 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | list-incidents | R-04 | `GET /api/incidents` | member | own workspace | 200 | 422 | None |
 | get-incident | R-04 | `GET /api/incidents/{id}` | member | own workspace | 200 | 404 | None |
 | change-incident-status | R-04 | `PATCH /api/incidents/{id}` | member | own workspace | 200 | 404, 409, 422, 429 | Status, timeline event |
-| start-run | R-05, R-14 | `POST /api/incidents/{id}/runs` | member | own workspace | 202 new, 200 already active | 403, 404, 422, 429 | Run queued, usage counted |
-| run-events | R-05, R-07 | `GET /api/runs/{id}/events` | member | own workspace | 200 stream | 404 | May continue a stalled run |
-| cancel-run | R-05 | `POST /api/runs/{id}/cancel` | member | own workspace | 200 | 404, 409 | Run cancelled at the next step |
+| start-run | R-05, R-14 | `POST /api/incidents/{id}/runs` | member | own workspace | 202 new, 200 already active | 403, 404, 409, 422, 429 | Run queued, usage counted, open incident marked as investigating |
+| run-events | R-05, R-07 | `GET /api/runs/{id}/events` | member | own workspace | 200 stream, 204 when nothing is left | 404, 422 | May continue a stalled run |
+| cancel-run | R-05 | `POST /api/runs/{id}/cancel` | member | own workspace | 200 | 404, 409 | Run cancelled at once; no further step starts |
 | ask | R-08 | `POST /api/investigations/{id}/questions` | member | own workspace | 202 | 403, 404, 409, 422, 429 | Follow-up run queued, usage counted |
 | get-run | R-06, R-15 | `GET /api/runs/{id}` | member | own workspace | 200 | 404 | None. Findings, evidence, tool calls, tokens |
 | list-runs | R-15 | `GET /api/runs` | member | own workspace | 200 | 422 | None |
@@ -82,10 +82,11 @@ Replies 202 with `opened` (whether this call opened the incident), `incident` (`
 
 **Purpose:** begin an investigation (R-05, R-14).
 **Authorization:** any member, for incidents in their workspace. Guests need live runs enabled and runs left. Real projects need AI use turned on.
-**Input rules:** optional `simulateFailure`: `search_logs`, accepted only for demo projects.
-**Response allowlist:** `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`, `runsLeft`.
-**Effects:** one run row and one usage count, saved together before the reply.
-**Idempotency / concurrency:** at most one active initial run per investigation, including one waiting for approval. A repeat returns that run with 200 and counts nothing.
+**Input rules:** the body may be empty. Optional `simulateFailure`: `search_logs`, accepted only for demo projects. The first log search of the run then fails once and is repeated.
+**Response allowlist:** `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`, `runsLeft` (null for the owner, who has no limit).
+**Effects:** one run row and one usage count, saved together before the reply. An `open` incident becomes `investigating`, with a timeline entry; other statuses stay as they are.
+**Limits for guests:** 3 runs in the workspace's lifetime, and 30 a day (UTC) for all guests together, or `GUEST_RUNS_PER_DAY`. When a run fails because the AI provider refused, was overloaded, did not answer or is not set up, the workspace gets that run back. The count of the day stays.
+**Idempotency / concurrency:** at most one active initial run per investigation, including one waiting for approval. A repeat returns that run with 200 and counts nothing. After a failed or cancelled run, starting again creates a new run that begins from the start.
 
 ```http
 POST /api/incidents/8d6e2f0a-3a51-4c52-9d0e-6b1f0c7a1e11/runs HTTP/1.1
@@ -110,14 +111,28 @@ Location: /api/runs/1b0c5c0e-0e0b-4f0f-8d0a-2f7f6f1f9a10
 | Public live runs are off | 403 | `guest_runs_disabled` | Live runs are off. You can still open the sample investigation. |
 | Real project without AI use | 403 | `ai_not_allowed` | Turn on AI use for this project first. |
 | `simulateFailure` on a real project | 422 | `validation` | Simulated failures work only in the demo shop. |
+| Closed incident | 409 | `state_conflict` | This incident is closed, so it cannot be investigated any more. |
 | Guest has no runs left | 429 | `run_limit_reached` | You have used all 3 demo runs. |
-| Daily guest limit | 429 | `daily_limit_reached` | Today's demo runs are used up. |
+| Daily guest limit, with `Retry-After` until midnight UTC | 429 | `daily_limit_reached` | Today's demo runs are used up. |
 
 ## Operation: run-events
 
 **Purpose:** live, replayable progress (R-05, R-07).
-**Format:** server-sent events. `id` is the event number within the run. The browser reconnects with `Last-Event-ID`, and the stream starts from the next number. It ends when the run finishes or pauses, or after 240 seconds, when the browser reconnects.
-**Event types:** `step_started`, `step_finished`, `tool_started`, `tool_finished`, `tool_denied`, `warning`, `text`, `finding`, `approval_requested`, `ticket_created`, `run_status`.
+**Format:** server-sent events. `id` is the event number within the run. The browser reconnects with `Last-Event-ID`, and the stream starts from the next number. Without that header it starts from the first event.
+**End:** the stream ends when the run finishes or pauses, after 240 seconds, or when the demo expires. An `EventSource` reconnects after every end, so close it on a final `run_status`. If it does come back and nothing is left to send, the reply is 204, which stops it. After a pause, open a new stream once the run continues.
+**Quiet times:** a comment every 15 seconds. New events arrive about a second after they are stored.
+**Event types:** `step_started`, `step_finished`, `tool_started`, `tool_finished`, `tool_denied`, `warning`, `text`, `finding`, `approval_requested`, `ticket_created`, `run_status`. `text`, `approval_requested` and `ticket_created` are planned.
+
+| Event | `data` |
+|---|---|
+| `step_started` | `step`: `collect`, `use_tools`, `analyse`, `validate_citations` or `finish`. Steps can occur more than once |
+| `step_finished` | `step`, `summary` |
+| `tool_started` | `tool`, `attempt` |
+| `tool_finished` | `tool`, `attempt`, `status` (`ok`, `failed`), `durationMs`, `summary`, `evidenceIds` |
+| `tool_denied` | `tool`, `reason` |
+| `warning` | `code`, `message`: a notice of the run |
+| `finding` | `id`, `title`, `component`, `causeCategory`, `qualifier`. The rest is in get-run |
+| `run_status` | `status`: `running`, `completed`, `failed` or `cancelled`. With `failed` also `failure`: `code`, `message` |
 
 ```text
 id: 7
@@ -125,7 +140,29 @@ event: tool_finished
 data: {"tool":"search_logs","status":"ok","durationMs":184,"summary":"42 matching errors","evidenceIds":["9f1d6c0e-5b0e-4b53-9d0f-0a8f0b7f1c22"]}
 ```
 
-A 404 is returned before the stream opens for another workspace's run.
+A 404 is returned before the stream opens for another workspace's run, and a 422 for a `Last-Event-ID` that is not a number.
+
+## Operation: get-run
+
+**Purpose:** everything saved for one run, also while it is active (R-06, R-15).
+**Response allowlist:**
+
+- `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`, `startedAt`, `finishedAt`.
+- `partial` (evidence may be missing) and `notices`: `code`, `message`.
+- `failure`: `code` and a `message` for people, or null. Codes: `provider_rate_limited`, `provider_overloaded`, `provider_timeout`, `provider_network`, `provider_invalid_reply`, `provider_refused`, `provider_no_key`, `ai_not_allowed`, `run_not_found`, `kind_not_supported`, `internal`.
+- `simulateFailure`: `search_logs` or null.
+- `usage`: `modelCalls`, `inputTokens`, `outputTokens`, `complete`. Tokens are null when the provider reported none, and too low while `complete` is false.
+- `findings`, the most likely first: `id`, `position`, `title`, `component`, `causeCategory`, `qualifier` (`well_supported`, `plausible`, `weak`), `explanation`, `nextCheck`, `citations`: `evidenceId`, `label`, `relation` (`supports`, `contradicts`).
+- `evidence`: `id`, `label`, `kind` (`log`, `change`, `passage`, `incident`), `locator`, `snapshot`, `occurredAt`. This is text from outside: show it, never interpret it.
+- `toolCalls`, in order: `id`, `tool`, `callKey` (shared by the attempts of one call), `attempt`, `status` (`ok`, `failed`, `denied`), `arguments` (secrets masked), `summary`, `durationMs`, `evidenceIds`, `createdAt`.
+
+## Operation: cancel-run
+
+**Purpose:** stop an active run (R-05).
+**Effects:** the run is `cancelled` before the reply, and nothing more is saved for it. What it had collected stays. A request to the AI provider that is under way ends within a few seconds. The run still counts.
+**Response allowlist:** `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`.
+
+A run that has ended gets 409 `state_conflict`, with the same fields in `current`.
 
 ## Operation: decide
 

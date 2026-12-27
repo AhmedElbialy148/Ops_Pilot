@@ -168,9 +168,9 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried |
 | Audit event | — | workspace | All modules | No | Sign-ins, decisions, key changes. Denied tools are recorded as tool calls |
 | Guest creation attempt | — | — | Auth | No | Keyed hash of the visitor's address and a time, for the hourly limit |
-| Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces. The per-workspace limits are lifetime counts on the workspace and are deleted with it |
+| Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces, as `usage_counters.guest_runs`. The per-workspace limits are lifetime counts on the workspace and are deleted with it. A run that failed because of the AI provider is taken off the workspace's count, once, but not off the day's |
 
-Every workspace-owned table carries `workspace_id`, and child foreign keys include it, so a row cannot point into another workspace. Agent checkpoints live in the `langgraph` schema, which is not exposed through Supabase's API.
+Every workspace-owned table carries `workspace_id`, and child foreign keys include it, so a row cannot point into another workspace. Agent checkpoints live in the `langgraph` schema, which is not exposed through Supabase's API and in which browser roles have no rights. A migration creates its tables exactly as LangGraph's own `setup()` would; a test compares the two, so an upgrade that needs new columns also needs a migration. A run's checkpoints are deleted in the transaction that ends it.
 
 ## Invariants
 
@@ -181,12 +181,12 @@ Every workspace-owned table carries `workspace_id`, and child foreign keys inclu
 | I-02 | An expired guest has no access (R-14) | Security policies check `expires_at > now()` | Request at 24 h 1 s | 401 | `isolation` (planned) |
 | I-03 | One active incident per project and fingerprint (R-03) | Partial unique index while status is open or investigating; insert or update in one statement | Two batches cross the threshold together | None; the second updates | `detection` (planned) |
 | I-04 | A batch is stored once (R-13) | Unique (project, batch ID), inserted in the same transaction as its logs | App retries after a timeout | 202, same reply | `intake` (planned) |
-| I-05 | One active run of each kind per investigation (R-05) | Partial unique index on investigation and kind while status is queued, running or waiting_approval | Double-clicked Start | 200 with the active run | `runs` (planned) |
-| I-06 | One server advances a run (R-07) | Lease taken by conditional update that raises `segment`; each write checks `segment` | A slow server wakes after its lease expired | None; it stops | `runs` (planned) |
+| I-05 | One active run of each kind per investigation (R-05) | Partial unique index on investigation and kind while status is queued, running or waiting_approval | Double-clicked Start | 200 with the active run | `runs` |
+| I-06 | One server advances a run (R-07) | Lease taken by conditional update that raises `segment`; each write, checkpoints included, first locks the run and checks segment, status and lease time | A slow server wakes after its lease expired | None; it stops | `resume` |
 | I-07 | Findings cite evidence from their own investigation (R-06) | Foreign keys include the investigation | Model invents an evidence ID | Finding dropped | `citations` |
 | I-08 | A proposal is decided once, before it expires, for the text shown (R-09) | Conditional update on status, expiry, hash and the run still waiting | Approve in two tabs | 409 | `approvals` (planned) |
 | I-09 | One ticket per approved approval (R-09) | Unique `approval_id`; creation requires status approved | Ticket step repeats | None; returns the existing ticket | `approvals` (planned) |
-| I-10 | Guest limits hold under concurrency (R-14) | Conditional counter increments in the same transaction as the new run | Two starts with one run left | 429 | `limits` (planned) |
+| I-10 | Guest limits hold under concurrency (R-14) | Conditional counter increments in the same transaction as the new run | Two starts with one run left | 429 | `limits` |
 | I-11 | A ticket move is based on the current version (R-10) | Conditional update on `version` | Two tabs move one card | 409 | `tickets` (planned) |
 | I-12 | A real project has a chosen retention (R-13) | Check: kind is demo, or retention is between 1 and 30 | Project created without a choice | 422 | `projects` (planned) |
 
@@ -203,6 +203,8 @@ Without the lock, two batches of 2 errors could each count 8 and miss the thresh
 Lock order for every change to a project's incidents: workspace (shared), project, incident. `private.lock_project` takes the first two, so batches, status changes and deletions cannot deadlock.
 
 `private.lock_run` starts every write for a run. It locks the workspace (shared) and then the run; whoever adds evidence then locks the investigation. It returns the run, so that the caller can compare the segment before writing.
+
+Starting a run locks the workspace for update first, then the project and the incident. That puts the starts of one workspace in a row, so the checks for an active run and for runs left cannot be passed twice. The day's counter comes last, because all guests share it. Ending a run that is given back also locks the workspace for update before the run.
 
 Concurrency timeline for I-08:
 

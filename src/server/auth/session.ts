@@ -5,9 +5,8 @@ import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { pool } from "@/server/db/privileged";
 import { SessionCheckTimeout, userClient, withinTimeLimit } from "@/server/db/user";
 import { ProblemError } from "@/server/http/problem";
+import { runsLeft } from "@/server/runs/limits";
 import { isRateLimited, signInUnavailable } from "./credentials";
-
-const GUEST_RUN_LIMIT = 3;
 
 export type Role = "guest" | "owner";
 
@@ -88,5 +87,5 @@ export async function requirePageSession(): Promise<Session> {
 
 /** What the browser may know about its session. */
 export function describeSession({ role, expiresAt, runsUsed }: Pick<Session, "role" | "expiresAt" | "runsUsed">) {
-  return { role, expiresAt, runsLeft: role === "guest" ? Math.max(0, GUEST_RUN_LIMIT - runsUsed) : null };
+  return { role, expiresAt, runsLeft: runsLeft(role, runsUsed) };
 }

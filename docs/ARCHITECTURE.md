@@ -90,11 +90,13 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 
 - Each run has its own LangGraph thread. Its ID is built on the server as `ws:<workspace>/run:<run>`. A follow-up or retry starts a new thread and loads earlier evidence and answers from the database, so it can never continue an older run by mistake. Call and token limits count per run.
 - Starting a run stores it as `queued` and replies at once. Work starts after the response, using Next.js `after()`. That call is best-effort, so nothing depends on it finishing.
-- A server must hold the run's lease to advance it. Each new lease raises the run's `segment` number, and writes carrying an older number are rejected.
+- A server must hold the run's lease to advance it. A lease lasts 30 seconds and is renewed every 3, so a run whose server stopped can continue after at most 30 seconds. Each new lease raises the run's `segment` number. Every write, LangGraph's checkpoints included, locks the run and is refused unless segment, status and lease time still fit. Times are compared on the database's clock.
 - A segment stops at the next step boundary after 200 seconds, or earlier if the run finishes or pauses. One step may take at most 60 seconds.
-- Any viewer's event stream that finds an active run with no live lease starts the next segment. If nobody is watching, the run waits. The hourly cleanup closes abandoned runs in every workspace: a run whose proposal was approved but has made no progress for 1 hour gets its ticket and is completed; a proposal still unanswered 24 hours after it was made becomes `expired` and its run is completed without a ticket; any other run with no progress for 24 hours is marked failed.
+- Any viewer's event stream that finds an active run with no live lease starts the next segment, with at most the time that its own request has left. If nobody is watching, the run waits. The hourly cleanup closes abandoned runs in every workspace: a run whose proposal was approved but has made no progress for 1 hour gets its ticket and is completed; a proposal still unanswered 24 hours after it was made becomes `expired` and its run is completed without a ticket; any other run with no progress for 24 hours is marked failed.
+- After an unexpected error, the run pauses for 5 seconds and the next segment tries again. After 20 segments it is marked failed, so a run that breaks its server each time does not go on for ever.
+- Cancelling takes effect at once: later writes are refused, and the working server notices when it next renews its lease.
 - Cancelling a run also closes its pending proposal as `cancelled`, in the same transaction. A decision is accepted only while the run is waiting for it.
-- Every progress event is stored with an increasing number. The stream replays from the last number the browser saw.
+- Every progress event is stored with an increasing number. The stream replays from the last number the browser saw, then asks the table once a second. A status and its event are stored together, so the stream cannot miss the last one.
 - If the run has no saved checkpoint yet, it starts from its original input; otherwise it continues from the checkpoint. A step in progress when a server stops may run again, so every step's writes must be safe to repeat.
 
 Graph steps: `collect` (the model asks) ⇄ `use_tools` (read-only tools answer) → `analyse` ⇄ `validate_citations` (one correction at most) → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. The steps for tickets are planned; the others are built. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions run `collect` → `answer` → `validate_citations` → `finish` and never propose tickets.
@@ -142,7 +144,7 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Two servers advance one run (R-07) | Old segment number rejected on write | Nothing | The late server stops | Runs |
 | Decision sent twice or late (R-09) | Conditional update changes no row | "Already approved", or expired | None needed | Approvals |
 | Cross-workspace request (QA-01) | No row visible | Not found | None needed | Auth |
-| AI provider quota or outage | 429, 5xx or timeout | Retry notice, then failed run with a Retry button | Two retries with increasing delay; evidence is kept | Agent |
+| AI provider quota or outage | 429, 5xx or timeout | Failed run with the reason and a Retry button | Two retries with increasing delay; evidence is kept, and a guest gets the run back | Agent |
 | One tool keeps failing | Two failed attempts recorded | "Partial evidence" warning | Run continues without it | Agent |
 | Model cites unknown evidence | Citation check | Nothing invalid is shown | One corrected attempt, then the finding is dropped with a notice | Agent |
 | Prompt injection in evidence | Denied tool call recorded | Denied entry in the trace | None needed; tools cannot perform the action | Agent |
@@ -150,6 +152,7 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Intake batch retried | Repeated batch ID | Same success reply to the app | None needed | Intake |
 | Real app floods logs | Rate or size limit | 429 or 413 to the app; warning on Integrations | App slows down | Intake |
 | Cleanup does not run | Oldest expired workspace is over 2 hours old | Expired guests are still refused | Run the cleanup function by hand | Runs |
+| Unexpected error in a run | Error in the log, with the run's ID | Progress pauses, then continues; in the end "Something went wrong" | Next segment after 5 seconds; failed after 20 segments | Runs |
 | Supabase project paused | Database unreachable | Error page with retry | Owner resumes it in the dashboard | Operations |
 
 ## Operations
@@ -158,7 +161,7 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 - Deploy order: database migration first, then the app. Migrations stay compatible with the previous app version, so rolling back means redeploying that version. Guest cleanup is the only irreversible step.
 - Health signals: `GET /api/health` (database reachable), failed-run count, daily usage, oldest expired workspace, last log time for each real app.
 - First check after deploy: enter as a guest, break the shop, see one incident.
-- Public live runs are controlled by `GUEST_RUNS_ENABLED`, off by default (D-02).
+- Public live runs are controlled by `GUEST_RUNS_ENABLED`, off by default (D-02). `GUEST_RUNS_PER_DAY` changes the limit of 30 a day.
 
 ## External behaviour the design relies on
 
@@ -167,8 +170,8 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | LangGraph continues a thread with `invoke(null, config)` and raises an error if no checkpoint exists ([docs](https://docs.langchain.com/oss/javascript/langgraph/checkpointers)) | Verified in docs; tested in T-003 |
 | A step containing `interrupt()` restarts from its beginning on resume ([docs](https://docs.langchain.com/oss/javascript/langgraph/interrupts)) | Verified in docs |
 | `PostgresSaver` accepts a custom schema ([reference](https://reference.langchain.com/javascript/langchain-langgraph-checkpoint-postgres/index/PostgresSaver)) | Verified in docs |
-| `PostgresSaver` works through Supabase's transaction pooler, which does not support prepared statements ([docs](https://supabase.com/docs/guides/database/connecting-to-postgres)) | Verified locally on Supabase's pooler (T-003); confirm on the hosted project before deploying |
-| `after()` is best-effort and bounded by the route's time limit ([docs](https://nextjs.org/docs/app/api-reference/functions/after)) | Verified in docs |
+| `PostgresSaver` works through Supabase's transaction pooler, which does not support prepared statements ([docs](https://supabase.com/docs/guides/database/connecting-to-postgres)) | Verified locally on Supabase's pooler (T-003). The real graph too (T-008, 2026-12-27, Supavisor in transaction mode): 12 runs, each with its process killed at another moment, continued and completed with every event once, and 30 runs at once through 5 connections completed. Confirm on the hosted project before deploying |
+| `after()` is best-effort and bounded by the route's time limit ([docs](https://nextjs.org/docs/app/api-reference/functions/after)) | Verified in docs, and locally with a production build: a run completes with nobody watching. Not tested on Vercel |
 | Anonymous users share the `authenticated` database role, are limited to 30 sign-ins per hour per IP by default, and are not deleted automatically ([docs](https://supabase.com/docs/guides/auth/auth-anonymous)) | Verified in docs |
 | Whether Supabase sees the visitor's address or the server's when the server creates guests. If it is the server's, all visitors share one limit | Not verified; check before the first deployment |
 | Gemini free quota for the chosen model; Supabase scheduled jobs on the Free plan | Not verified; check before the first deployment |

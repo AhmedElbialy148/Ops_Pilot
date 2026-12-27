@@ -1,0 +1,34 @@
+import "server-only";
+import type { AgentError } from "@/server/agent/investigate";
+import type { ChatFailure } from "@/server/ai/chat";
+
+export type FailureCode = `provider_${ChatFailure}` | AgentError["code"] | "internal";
+
+/** What people read when a run failed. */
+const FAILURES: Record<FailureCode, string> = {
+  provider_rate_limited: "The AI provider refused more requests for now. Try again in a few minutes.",
+  provider_overloaded: "The AI provider is overloaded. Try again in a few minutes.",
+  provider_timeout: "The AI provider did not answer in time. Try again in a few minutes.",
+  provider_network: "The AI provider could not be reached. Try again in a few minutes.",
+  provider_invalid_reply: "The AI provider's answer could not be used. Try again.",
+  provider_refused: "The AI provider refused this request.",
+  provider_no_key: "The AI provider is not set up.",
+  run_not_found: "The incident of this investigation no longer exists.",
+  ai_not_allowed: "AI use was turned off for this project.",
+  kind_not_supported: "This kind of run is not supported.",
+  internal: "Something went wrong in OpsPilot. Try again.",
+};
+
+/** The provider's fault, not the guest's, so the run is not held against their workspace. */
+const GIVEN_BACK: readonly string[] = [
+  "provider_rate_limited", "provider_overloaded", "provider_timeout", "provider_network", "provider_no_key",
+] satisfies FailureCode[];
+
+export const isGivenBack = (code: FailureCode) => GIVEN_BACK.includes(code);
+
+export type Failure = { code: string; message: string };
+
+export function describeFailure(code: string | null): Failure | null {
+  if (code === null) return null;
+  return { code, message: Object.hasOwn(FAILURES, code) ? FAILURES[code as FailureCode] : FAILURES.internal };
+}
