@@ -24,6 +24,31 @@ export const ROWS: string[] = [
    select id, workspace_id, 1, title, 'Summary', 'Only for this workspace.',
           array_fill(1, array[3072])::extensions.vector, 'fixture'
    from document`,
+  // An investigation of that incident, with one row in each of its tables.
+  `with investigation as (
+     insert into public.investigations (workspace_id, incident_id)
+     select workspace_id, id from public.incidents where workspace_id = $1 returning id, workspace_id
+   ), run as (
+     insert into public.runs (workspace_id, investigation_id, kind)
+     select workspace_id, id, 'initial' from investigation returning id, workspace_id, investigation_id
+   ), event as (
+     insert into public.run_events (run_id, seq, workspace_id, event_key, type)
+     select id, 1, workspace_id, 'step:1:started', 'step_started' from run
+   ), call as (
+     insert into public.tool_calls (workspace_id, run_id, call_key, attempt, tool, status, summary, duration_ms)
+     select workspace_id, id, '1.1', 1, 'search_logs', 'ok', '1 log.', 5 from run
+   ), item as (
+     insert into public.evidence (workspace_id, investigation_id, run_id, label, kind, source, locator, snapshot)
+     select workspace_id, investigation_id, id, 'L1', 'log', 'log:1', 'web / error', 'Failed' from run
+     returning id, workspace_id, investigation_id
+   ), finding as (
+     insert into public.findings (workspace_id, investigation_id, run_id, position, title, component, cause_category,
+       qualifier, explanation, next_check)
+     select workspace_id, investigation_id, id, 1, 'A cause', 'web', 'code_defect', 'weak', 'It failed.', 'Look again.' from run
+     returning id
+   )
+   insert into public.finding_evidence (workspace_id, investigation_id, finding_id, evidence_id, relation)
+   select item.workspace_id, item.investigation_id, finding.id, item.id, 'supports' from item, finding`,
 ];
 
 /** Tables that may exist without a workspace_id column. */

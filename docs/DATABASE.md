@@ -158,12 +158,15 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Log event, change event | batch ID per project | workspace | Intake | No | Redacted before insert |
 | Incident | number per workspace | workspace | Intake function | Status only | Active statuses: open, investigating. `fingerprint` is the service plus the rule, never the message, so one failure with several messages is one incident |
 | Investigation | incident | workspace | Runs | No | Groups the runs and evidence of one incident |
-| Run | — | workspace | Runs | Status, lease, counters | One LangGraph thread per run. `kind`: initial, follow_up. A follow-up holds its question and answer. Status: queued, running, waiting_approval, completed, failed, cancelled. A `partial` flag marks incomplete evidence |
-| Evidence, finding | — | workspace | Agent | No | Snapshot is copied text, so it survives log expiry |
+| Run | — | workspace | Runs; the agent updates only `partial`, `notices` and the counters | Status, lease, counters | One LangGraph thread per run. `kind`: initial, follow_up. A follow-up holds its question and answer (planned). Status: queued, running, waiting_approval, completed, failed, cancelled. A `partial` flag marks incomplete evidence, and `notices` says what the reader must know. Token counts are null when no provider reported them, and incomplete when `calls_without_usage` is above zero |
+| Run event | `event_key` per run | workspace | Runs, through `private.add_run_event` | No | Numbered without gaps. The key is the same when a step repeats, so an event is stored once |
+| Tool call | `call_key` and attempt per run | workspace | Agent | No | Status: ok, failed, denied. Holds the masked arguments and the evidence it returned |
+| Evidence | label per investigation; source per run | workspace | Agent | No | Snapshot is copied text, so it survives log expiry. `kind`: log, change, passage, incident. The model cites the label, such as `L3`, and never sees an ID |
+| Finding | position per run | workspace | Agent | No | Component and cause category come from fixed lists. Qualifier: well_supported, plausible, weak |
 | Approval | run | workspace | Agent creates; a person decides | Decision only, once | Status: pending, approved, denied, expired, cancelled. Expiry is applied when the approval is read or decided, and by the hourly job |
 | Ticket | approval | workspace | Agent creates; members edit | Yes | Status: open, in_progress, done. `position` orders each column |
 | Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried |
-| Audit event | — | workspace | All modules | No | Sign-ins, decisions, key changes, denied tools |
+| Audit event | — | workspace | All modules | No | Sign-ins, decisions, key changes. Denied tools are recorded as tool calls |
 | Guest creation attempt | — | — | Auth | No | Keyed hash of the visitor's address and a time, for the hourly limit |
 | Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces. The per-workspace limits are lifetime counts on the workspace and are deleted with it |
 
@@ -180,7 +183,7 @@ Every workspace-owned table carries `workspace_id`, and child foreign keys inclu
 | I-04 | A batch is stored once (R-13) | Unique (project, batch ID), inserted in the same transaction as its logs | App retries after a timeout | 202, same reply | `intake` (planned) |
 | I-05 | One active run of each kind per investigation (R-05) | Partial unique index on investigation and kind while status is queued, running or waiting_approval | Double-clicked Start | 200 with the active run | `runs` (planned) |
 | I-06 | One server advances a run (R-07) | Lease taken by conditional update that raises `segment`; each write checks `segment` | A slow server wakes after its lease expired | None; it stops | `runs` (planned) |
-| I-07 | Findings cite evidence from their own investigation (R-06) | Foreign keys include the investigation | Model invents an evidence ID | Finding dropped | `citations` (planned) |
+| I-07 | Findings cite evidence from their own investigation (R-06) | Foreign keys include the investigation | Model invents an evidence ID | Finding dropped | `citations` |
 | I-08 | A proposal is decided once, before it expires, for the text shown (R-09) | Conditional update on status, expiry, hash and the run still waiting | Approve in two tabs | 409 | `approvals` (planned) |
 | I-09 | One ticket per approved approval (R-09) | Unique `approval_id`; creation requires status approved | Ticket step repeats | None; returns the existing ticket | `approvals` (planned) |
 | I-10 | Guest limits hold under concurrency (R-14) | Conditional counter increments in the same transaction as the new run | Two starts with one run left | 429 | `limits` (planned) |
@@ -198,6 +201,8 @@ Concurrency timeline for I-03, threshold 10, with 6 errors already stored:
 Without the lock, two batches of 2 errors could each count 8 and miss the threshold that they reach together.
 
 Lock order for every change to a project's incidents: workspace (shared), project, incident. `private.lock_project` takes the first two, so batches, status changes and deletions cannot deadlock.
+
+`private.lock_run` starts every write for a run. It locks the workspace (shared) and then the run; whoever adds evidence then locks the investigation. It returns the run, so that the caller can compare the segment before writing.
 
 Concurrency timeline for I-08:
 

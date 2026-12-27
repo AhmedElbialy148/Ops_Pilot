@@ -57,6 +57,14 @@ The hourly guest limit trusts the `x-forwarded-for` header, which Vercel sets it
 
 On Windows, run the tests from a path with an uppercase drive letter (`C:\`, not `c:\`). Vitest fails to start otherwise.
 
+## Try the investigator from the command line
+
+It breaks the simulated shop in a temporary workspace, investigates with the live AI model, prints the findings with their evidence, and deletes the workspace. It needs `GOOGLE_API_KEY` in `.env.local` and the local database.
+
+```sh
+node --env-file=.env.local scripts/investigate.mjs payment-service
+```
+
 ## Design
 
 [Requirements](docs/PRD.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Data model](docs/DATABASE.md)

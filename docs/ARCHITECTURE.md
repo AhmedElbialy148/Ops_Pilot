@@ -97,7 +97,14 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 - Every progress event is stored with an increasing number. The stream replays from the last number the browser saw.
 - If the run has no saved checkpoint yet, it starts from its original input; otherwise it continues from the checkpoint. A step in progress when a server stops may run again, so every step's writes must be safe to repeat.
 
-Graph steps: `collect` (model and read-only tools, looped with a limit) → `analyse` → `validate_citations` → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions run `collect` → `answer` → `validate_citations` → `finish` and never propose tickets.
+Graph steps: `collect` (the model asks) ⇄ `use_tools` (read-only tools answer) → `analyse` ⇄ `validate_citations` (one correction at most) → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. The steps for tickets are planned; the others are built. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions run `collect` → `answer` → `validate_citations` → `finish` and never propose tickets.
+
+How the agent stays within its bounds, in `src/server/agent`:
+
+- **Repeats:** a step asks the model at most once or runs tools, never both, so a repeated tool step works from saved requests. A tool result is saved with its evidence in one transaction and reused when the step repeats. Labels such as `L3` are given by the database and are unique in the investigation.
+- **Limits:** 12 calls and 150,000 tokens per run, counted in the saved state. Failed attempts count as calls. Two calls and 64,000 tokens are kept back while collecting, so that what was found can still be analysed. A call lost with a stopped server is not counted. Token use is estimated before each call, so the last one can end slightly above the limit.
+- **Time:** a request to the model gets 3 attempts of 16 seconds, and a tool 2 attempts of 6 seconds with at most 4 calls in a turn. Both stay under 60 seconds.
+- **Writes:** the caller supplies the function through which every write runs, and the one that stores events. When either fails because another server took over, the step's state is not saved.
 
 ## Critical write
 
