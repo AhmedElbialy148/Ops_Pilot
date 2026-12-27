@@ -17,6 +17,25 @@ npm run dev:local
 
 Open http://localhost:3100. The first start downloads the Supabase images and can take several minutes. To stop the database, run `npx supabase stop`.
 
+Choose "Try the demo" to enter as a guest. To use the permanent owner workspace, create its account once with `npm run create-owner`, then sign in at `/sign-in`.
+
+## Host it
+
+Set the values in [.env.example](.env.example) and apply the migrations. In the Supabase dashboard:
+
+- Turn on anonymous sign-ins.
+- Turn on **IP address forwarding** under Authentication > Rate Limits. Otherwise all visitors share one sign-in limit.
+
+To create the owner account, put the hosted values in `.env.production.local`, which git ignores, and run the setup command. It prints the target before it asks for the email and password:
+
+```sh
+node --env-file=.env.production.local scripts/create-owner.mjs
+```
+
+In production mode the session cookie is sent only over HTTPS. Most browsers also allow it on `http://localhost`, but Safari does not.
+
+The hourly guest limit trusts the `x-forwarded-for` header, which Vercel sets itself. Any other host must overwrite that header with the visitor's real address.
+
 ## Checks
 
 | Command | What it checks |

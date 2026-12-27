@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "next dev -p 3100",
     "dev:local": "node scripts/dev.mjs",
+    "create-owner": "node scripts/create-owner.mjs",
     "build": "next build",
     "start": "next start -p 3100",
     "lint": "eslint .",

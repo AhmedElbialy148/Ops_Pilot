@@ -6,7 +6,7 @@ kind: feature
 requirements: ["R-08","R-14"]
 depends_on: ["T-009"]
 reads: ["docs/API.md","docs/ARCHITECTURE.md"]
-writes: ["src/server/agent","src/server/runs","src/app/api/investigations","src/components/investigation","tests/follow-up","supabase/migrations"]
+writes: ["src/server/agent","src/server/runs","src/app/api/investigations","src/components/investigation","tests/follow-up","supabase/migrations","tests/access/fixtures.ts"]
 resources: ["db-migrations"]
 owner: null
 attempt: 0

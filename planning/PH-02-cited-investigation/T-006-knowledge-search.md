@@ -6,7 +6,7 @@ kind: feature
 requirements: ["R-11","R-14"]
 depends_on: ["T-002","T-003"]
 reads: ["docs/adr/ADR-003-hybrid-search-in-postgres.md","docs/spikes/runtime.md","src/server/auth"]
-writes: ["supabase/migrations","src/server/knowledge","src/server/ai/embeddings.ts","src/app/api/knowledge","src/app/api/documents/route.ts","src/app/(console)/knowledge","content/library","scripts/seed-library.mjs","tests/knowledge","package.json","package-lock.json","src/components/shell/nav.ts","scripts/dev.mjs",".env.example"]
+writes: ["supabase/migrations","src/server/knowledge","src/server/ai/embeddings.ts","src/app/api/knowledge","src/app/api/documents/route.ts","src/app/(console)/knowledge","content/library","scripts/seed-library.mjs","tests/knowledge","package.json","package-lock.json","src/components/shell/nav.ts","scripts/dev.mjs",".env.example","tests/access/fixtures.ts"]
 resources: ["db-migrations","lockfile"]
 owner: null
 attempt: 0

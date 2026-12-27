@@ -6,7 +6,7 @@ kind: feature
 requirements: ["R-06","R-05"]
 depends_on: ["T-004","T-006"]
 reads: ["docs/ARCHITECTURE.md","docs/DATABASE.md","docs/spikes/runtime.md","src/server/knowledge","src/server/demo-shop"]
-writes: ["supabase/migrations","src/server/agent","src/server/ai/chat.ts","tests/agent","package.json","package-lock.json"]
+writes: ["supabase/migrations","src/server/agent","src/server/ai/chat.ts","tests/agent","package.json","package-lock.json","tests/access/fixtures.ts"]
 resources: ["db-migrations","lockfile"]
 owner: null
 attempt: 0

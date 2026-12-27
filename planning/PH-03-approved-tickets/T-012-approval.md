@@ -6,7 +6,7 @@ kind: feature
 requirements: ["R-09"]
 depends_on: ["T-009"]
 reads: ["docs/API.md","docs/adr/ADR-002-approval-boundary.md"]
-writes: ["supabase/migrations","src/server/agent","src/server/runs","src/server/approvals","src/app/api/approvals","src/app/(console)/approvals","src/components/approvals","src/components/investigation","tests/approvals","src/components/shell/nav.ts"]
+writes: ["supabase/migrations","src/server/agent","src/server/runs","src/server/approvals","src/app/api/approvals","src/app/(console)/approvals","src/components/approvals","src/components/investigation","tests/approvals","src/components/shell/nav.ts","tests/access/fixtures.ts"]
 resources: ["db-migrations"]
 owner: null
 attempt: 0

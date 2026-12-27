@@ -1,0 +1,12 @@
+export type NavItem = {
+  label: string;
+  icon: string;
+  /** Leave out for a screen that does not exist yet: it is shown but cannot be opened. */
+  href?: string;
+  ownerOnly?: boolean;
+};
+
+export const NAV: NavItem[] = [
+  { label: "Command center", icon: "◫", href: "/overview" },
+  { label: "Integrations (coming soon)", icon: "⌘", ownerOnly: true },
+];

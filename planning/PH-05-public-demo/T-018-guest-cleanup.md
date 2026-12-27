@@ -6,7 +6,7 @@ kind: feature
 requirements: ["R-14","R-07","R-09"]
 depends_on: ["T-012","T-015"]
 reads: ["docs/DATABASE.md","docs/spikes/runtime.md","src/server/auth"]
-writes: ["supabase/migrations","src/server/cleanup","src/components/shell","tests/cleanup"]
+writes: ["supabase/migrations","src/server/cleanup","src/components/shell","tests/cleanup","tests/access/fixtures.ts"]
 resources: ["db-migrations"]
 owner: null
 attempt: 0
@@ -38,7 +38,7 @@ flowchart TD
 - [ ] AC-05 R-14 With 30 full guest workspaces and 14 days of real app logs at the assumed volume, the database is under 400 MB. Check: `npm run perf -- size` (planned)
 - [ ] AC-06 R-14 The guest's header shows runs left and time left. Starting a run lowers the count without a reload. Check: `npm run test:e2e -- guest-limits` (planned)
 - [ ] AC-07 R-07 R-09 The scheduled job runs on an owner workspace with four runs. The approved one, stalled for over an hour, gets its ticket. The plain one, stalled for over 24 hours, is marked failed with its evidence kept. A proposal made 23 hours ago in a run that started 30 hours ago is untouched, and one made 25 hours ago is expired. Check: `npm run test:db -- cleanup` (planned)
-- [ ] AC-08 R-14 Guest creation attempts older than an hour are deleted by the job even when no new guest arrives. Check: `npm run test:db -- cleanup` (planned)
+- [ ] AC-08 R-14 Guest creation attempts older than an hour are deleted by the job even when no new guest arrives. Anonymous users with no workspace, older than an hour, are deleted too. Check: `npm run test:db -- cleanup` (planned)
 
 ## Recovery
 Disable the scheduled job. Data already deleted cannot be restored, so AC-02 must pass before the job is enabled in production.

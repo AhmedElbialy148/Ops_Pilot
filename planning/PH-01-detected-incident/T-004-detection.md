@@ -6,7 +6,7 @@ kind: feature
 requirements: ["R-03"]
 depends_on: ["T-002"]
 reads: ["docs/API.md","docs/adr/ADR-004-push-intake-and-detection.md","src/server/auth"]
-writes: ["supabase/migrations","src/server/intake","src/server/demo-shop","src/app/api/demo-shop","src/app/(console)/demo-shop","tests/detection","src/components/shell/nav.ts"]
+writes: ["supabase/migrations","src/server/intake","src/server/demo-shop","src/app/api/demo-shop","src/app/(console)/demo-shop","tests/detection","src/components/shell/nav.ts","tests/access/fixtures.ts"]
 resources: ["db-migrations"]
 owner: null
 attempt: 0

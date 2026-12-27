@@ -6,7 +6,7 @@ kind: feature
 requirements: ["R-05","R-07","R-14"]
 depends_on: ["T-007"]
 reads: ["docs/API.md","docs/adr/ADR-001-single-deployment-resumable-runs.md","docs/spikes/runtime.md","src/server/agent"]
-writes: ["supabase/migrations","src/server/runs","src/app/api/runs/[id]/route.ts","src/app/api/runs/[id]/events","src/app/api/runs/[id]/cancel","src/app/api/incidents/[id]/runs","tests/runs","src/app/api/session","src/server/auth","scripts/dev.mjs",".env.example"]
+writes: ["supabase/migrations","src/server/runs","src/app/api/runs/[id]/route.ts","src/app/api/runs/[id]/events","src/app/api/runs/[id]/cancel","src/app/api/incidents/[id]/runs","tests/runs","src/app/api/session","src/server/auth","scripts/dev.mjs",".env.example","tests/access/fixtures.ts"]
 resources: ["db-migrations"]
 owner: null
 attempt: 0

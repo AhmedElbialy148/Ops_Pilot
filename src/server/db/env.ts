@@ -19,4 +19,5 @@ export const env = {
     required("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
   secretKey: () => required("SUPABASE_SECRET_KEY", process.env.SUPABASE_SECRET_KEY),
   databaseUrl: () => required("DATABASE_URL", process.env.DATABASE_URL),
+  addressHashSecret: () => required("ADDRESS_HASH_SECRET", process.env.ADDRESS_HASH_SECRET),
 };

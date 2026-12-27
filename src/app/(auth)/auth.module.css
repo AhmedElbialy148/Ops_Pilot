@@ -1,0 +1,27 @@
+.page {
+  display: grid;
+  align-content: center;
+  gap: 20px;
+  max-width: 400px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 32px 20px;
+}
+
+.form { display: grid; gap: 14px; justify-items: start; }
+
+.field { display: grid; gap: 6px; width: 100%; }
+
+.input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  color: var(--text-strong);
+  /* 16px stops iOS from zooming in on focus. */
+  font: 16px/1.4 var(--font-mono);
+}
+
+.error { color: var(--danger); }

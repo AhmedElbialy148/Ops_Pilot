@@ -1,0 +1,2 @@
+.page { display: grid; gap: 24px; max-width: 1150px; }
+.title { margin-bottom: 6px; color: var(--text-strong); font-size: 15px; }

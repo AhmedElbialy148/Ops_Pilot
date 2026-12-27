@@ -27,8 +27,20 @@ export function readLocalSettings() {
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: values.PUBLISHABLE_KEY ?? values.ANON_KEY,
     SUPABASE_SECRET_KEY: values.SECRET_KEY ?? values.SERVICE_ROLE_KEY,
     DATABASE_URL: values.DB_URL,
+    // Not a secret: it only protects addresses stored on this computer.
+    ADDRESS_HASH_SECRET: "local-development-only",
   };
   return Object.values(settings).every(Boolean) ? settings : null;
+}
+
+/** Brings the running local database up to date. It keeps existing data. */
+export function applyMigrations() {
+  const result = supabase(["migration", "up"]);
+  if (result.status !== 0) {
+    throw new Error(
+      `database migrations failed. To start again with an empty database, run: npx supabase db reset\n${result.stderr}`,
+    );
+  }
 }
 
 function fail(message) {
@@ -47,6 +59,11 @@ function main() {
     if (supabase(["start"], "inherit").status !== 0) fail("local Supabase did not start. See the output above.");
     settings = readLocalSettings();
     if (!settings) fail("local Supabase started, but its settings could not be read.");
+  }
+  try {
+    applyMigrations();
+  } catch (error) {
+    fail(error.message);
   }
   const port = process.env.PORT ?? "3100";
   const app = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "dev", "-p", port], {
