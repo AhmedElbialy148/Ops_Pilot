@@ -64,7 +64,8 @@ export function ShopPartCard({ part }: { part: ShopPart }) {
       {/* Always present, so that screen readers announce what appears in it. */}
       <div role="status">{describe(incident, breakage)}</div>
       <p role="alert" className={styles.error}>
-        {error} {ended && <Link href="/">Go to the start page</Link>}
+        {/* Truly empty without an error: the styles hide an empty box. */}
+        {error && <>{error} {ended && <Link href="/">Go to the start page</Link>}</>}
       </p>
       <form action={breakPart}>
         {/* Not `disabled`, which would take the focus away from someone using the keyboard. */}
