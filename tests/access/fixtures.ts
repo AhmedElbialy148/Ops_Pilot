@@ -49,6 +49,16 @@ export const ROWS: string[] = [
    )
    insert into public.finding_evidence (workspace_id, investigation_id, finding_id, evidence_id, relation)
    select item.workspace_id, item.investigation_id, finding.id, item.id, 'supports' from item, finding`,
+  // A question about that investigation, whose answer cites its evidence.
+  `with question as (
+     insert into public.runs (workspace_id, investigation_id, kind, status, question, answer)
+     select r.workspace_id, r.investigation_id, 'follow_up', 'completed', 'Why?', 'It failed.' from public.runs r
+     join public.evidence e on e.run_id = r.id where r.workspace_id = $1 and e.source = 'log:1' and e.label = 'L1'
+     returning id, workspace_id, investigation_id
+   )
+   insert into public.answer_evidence (workspace_id, investigation_id, run_id, evidence_id)
+   select q.workspace_id, q.investigation_id, q.id, e.id
+   from question q join public.evidence e on e.investigation_id = q.investigation_id`,
 ];
 
 /** Tables that may exist without a workspace_id column. */

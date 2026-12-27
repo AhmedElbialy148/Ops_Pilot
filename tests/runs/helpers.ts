@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { pool } from "@/server/db/privileged";
 import { breakShop } from "@/server/demo-shop/shop";
+import type { AskedQuestion } from "@/server/runs/ask";
+import { advanceRun } from "@/server/runs/execute";
 import type { Run } from "@/server/runs/run";
 import type { StartedRun } from "@/server/runs/start";
 import { current, HOST, newGuest, type Browser, type Guest } from "../access/helpers";
@@ -48,6 +50,9 @@ const request = (path: string, method: string, headers: Record<string, string> =
     method, signal, body, headers: { host: HOST, ...(method === "POST" && { origin: `https://${HOST}` }), ...headers },
   });
 
+/** Does `work` with the cookies of this visitor. */
+export const visitorOf = <T>({ browser }: Pick<Guest, "browser">, work: () => Promise<T>) => visitor.run(browser, work);
+
 export function as({ browser }: Pick<Guest, "browser">) {
   const act = <T>(work: () => Promise<T>) => visitor.run(browser, work);
   return {
@@ -57,6 +62,9 @@ export function as({ browser }: Pick<Guest, "browser">) {
     start: (incidentId: string, body?: BodyInit, headers?: Record<string, string>) =>
       act(async () => (await import("@/app/api/incidents/[id]/runs/route"))
         .POST(request(`/api/incidents/${encodeURIComponent(incidentId)}/runs`, "POST", headers, body), params(incidentId))),
+    ask: (investigationId: string, question: unknown, headers?: Record<string, string>) =>
+      act(async () => (await import("@/app/api/investigations/[id]/questions/route"))
+        .POST(request("/api/investigations/x/questions", "POST", headers, JSON.stringify({ question })), params(investigationId))),
     read: (runId: string) =>
       act(async () => (await import("@/app/api/runs/[id]/route")).GET(request(`/api/runs/x`, "GET"), params(runId))),
     cancel: (runId: string, headers?: Record<string, string>) =>
@@ -71,6 +79,20 @@ export function as({ browser }: Pick<Guest, "browser">) {
 export async function started(member: Guest, key?: string, body?: BodyInit): Promise<StartedRun> {
   const reply = await as(member).start(await failure(member, key), body);
   if (reply.status !== 202) throw new Error(`Not started: ${reply.status} ${await reply.text()}`);
+  return reply.json();
+}
+
+/** An incident with a finished investigation by the recorded model. */
+export async function investigated(member: Guest, key?: string): Promise<StartedRun> {
+  const run = await started(member, key);
+  await advanceRun({ workspaceId: member.workspaceId, runId: run.id });
+  return run;
+}
+
+/** A question that waits for a server. */
+export async function asked(member: Guest, investigationId: string, question: string): Promise<AskedQuestion> {
+  const reply = await as(member).ask(investigationId, question);
+  if (reply.status !== 202) throw new Error(`Not asked: ${reply.status} ${await reply.text()}`);
   return reply.json();
 }
 

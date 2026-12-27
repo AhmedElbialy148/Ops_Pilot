@@ -7,11 +7,13 @@ import type { Usage } from "./store";
 export const MAX_CALLS = 12;
 export const MAX_TOKENS = 150_000;
 
-/** Kept back while collecting, so that what was found can still be analysed and corrected once. */
+/** Kept back while collecting, so that what was found can still be analysed, or the question answered, and corrected once. */
 const ANALYSIS_CALLS = 2;
 const ANALYSIS_TOKENS = 64_000;
 /** Of evidence in one analysis, about 20,000 tokens. */
 export const MAX_ANALYSIS_BYTES = 40_000;
+/** Of everything that one question is answered from: findings, earlier answers and evidence. Also about 20,000 tokens. */
+export const MAX_CONTEXT_BYTES = 40_000;
 
 export const NO_USAGE: Usage = { calls: 0, tokens: 0, input: 0, output: 0, callsWithoutUsage: 0 };
 

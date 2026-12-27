@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: session, demo shop, incident, run, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop, incident, run, question, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -72,7 +72,7 @@ Uploads up to 4 MB pass through the API, because Vercel's default request limit 
 
 **Purpose:** the investigations of the workspace, newest first (R-15).
 **Input rules:** optional `status` (`queued`, `running`, `waiting_approval`, `completed`, `failed`, `cancelled`), `limit` and `cursor`. Anything else is refused with 422.
-**Response allowlist:** `{ items, nextCursor }`. Each item has `id`, `status`, `createdAt`, `startedAt`, `finishedAt`, `incident` (`id`, `number`, `title`) and `usage`, as in get-run.
+**Response allowlist:** `{ items, nextCursor }`. Each item has `id`, `status`, `createdAt`, `startedAt`, `finishedAt`, `incident` (`id`, `number`, `title`), `question` (null for an investigation) and `usage`, as in get-run.
 **Order:** by `createdAt`, then `id`. Runs added while someone pages do not repeat or hide others.
 
 ## Operation: get-evidence
@@ -129,17 +129,55 @@ Location: /api/runs/1b0c5c0e-0e0b-4f0f-8d0a-2f7f6f1f9a10
 | Guest has no runs left | 429 | `run_limit_reached` | You have used all 3 demo runs. |
 | Daily guest limit, with `Retry-After` until midnight UTC | 429 | `daily_limit_reached` | Today's demo runs are used up. |
 
+## Operation: ask
+
+**Purpose:** ask a question about a saved investigation (R-08, R-14). Each question is a run of its own, of the kind `follow_up`, on the same investigation. Follow it with run-events, read it with get-run and stop it with cancel-run.
+**Authorization:** as for start-run, and with the same limits for guests. A question counts as one run. The incident may be closed, so the recorded example can be asked about too.
+**Input rules:** `question`: 1 to 2,000 characters after trimming, without a zero character. Nothing else is accepted.
+**Response allowlist:** as for start-run, and `question` as it was stored: secrets in it are masked.
+**Effects:** one run row and one usage count, saved together before the reply. A refused question stores and counts nothing.
+**Idempotency / concurrency:** at most one active question per investigation. It can run next to an investigation that was started again.
+
+```http
+POST /api/investigations/5f3a7c1e-7f0e-4a39-8a55-0d6f3c2b9e42/questions HTTP/1.1
+Origin: https://opspilot.example
+Content-Type: application/json
+
+{ "question": "Did this happen before the last change?" }
+```
+
+```http
+HTTP/1.1 202 Accepted
+Location: /api/runs/7e0d3b52-64c5-4b0e-9a63-5d8c1f0a2b77
+
+{ "id": "7e0d3b52-64c5-4b0e-9a63-5d8c1f0a2b77",
+  "incidentId": "8d6e2f0a-3a51-4c52-9d0e-6b1f0c7a1e11",
+  "investigationId": "5f3a7c1e-7f0e-4a39-8a55-0d6f3c2b9e42",
+  "kind": "follow_up", "status": "queued",
+  "createdAt": "2026-12-27T09:16:40Z", "runsLeft": 1,
+  "question": "Did this happen before the last change?" }
+```
+
+| Case | Status | Code | Example `detail` |
+|---|---|---|---|
+| Another workspace's investigation | 404 | `not_found` | Investigation not found. |
+| Empty, or over 2,000 characters | 422 | `validation` | Check the highlighted fields. |
+| No findings saved, and no investigation completed | 409 | `state_conflict` | You can ask questions once the investigation has saved its findings. |
+| Another question is active; it is in `current` | 409 | `state_conflict` | Another question is being answered. Wait until it has ended. |
+
+Live runs that are off, AI use that is off and used-up limits get the same replies as in start-run.
+
 ## Operation: run-events
 
 **Purpose:** live, replayable progress (R-05, R-07).
 **Format:** server-sent events. `id` is the event number within the run. The browser reconnects with `Last-Event-ID`, and the stream starts from the next number. Without that header it starts from the first event.
 **End:** the stream ends when the run finishes or pauses, after 240 seconds, or when the demo expires. An `EventSource` reconnects after every end, so close it on a final `run_status`. If it does come back and nothing is left to send, the reply is 204, which stops it. After a pause, open a new stream once the run continues.
 **Quiet times:** a comment every 15 seconds. New events arrive about a second after they are stored.
-**Event types:** `step_started`, `step_finished`, `tool_started`, `tool_finished`, `tool_denied`, `warning`, `text`, `finding`, `approval_requested`, `ticket_created`, `run_status`. `text`, `approval_requested` and `ticket_created` are planned.
+**Event types:** `step_started`, `step_finished`, `tool_started`, `tool_finished`, `tool_denied`, `warning`, `text`, `finding`, `approval_requested`, `ticket_created`, `run_status`. `approval_requested` and `ticket_created` are planned. `text` is reserved and not sent: read the answer to a question with get-run.
 
 | Event | `data` |
 |---|---|
-| `step_started` | `step`: `collect`, `use_tools`, `analyse`, `validate_citations` or `finish`. Steps can occur more than once |
+| `step_started` | `step`: `collect`, `use_tools`, `analyse`, `validate_citations` or `finish`. A question has `answer` in place of `analyse`. Steps can occur more than once |
 | `step_finished` | `step`, `summary` |
 | `tool_started` | `tool`, `attempt` |
 | `tool_finished` | `tool`, `attempt`, `status` (`ok`, `failed`), `durationMs`, `summary`, `evidenceIds` |
@@ -163,11 +201,12 @@ A 404 is returned before the stream opens for another workspace's run, and a 422
 
 - `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`, `startedAt`, `finishedAt`.
 - `partial` (evidence may be missing) and `notices`: `code`, `message`.
-- `failure`: `code` and a `message` for people, or null. Codes: `provider_rate_limited`, `provider_overloaded`, `provider_timeout`, `provider_network`, `provider_invalid_reply`, `provider_refused`, `provider_no_key`, `ai_not_allowed`, `run_not_found`, `kind_not_supported`, `internal`.
+- `failure`: `code` and a `message` for people, or null. Codes: `provider_rate_limited`, `provider_overloaded`, `provider_timeout`, `provider_network`, `provider_invalid_reply`, `provider_refused`, `provider_no_key`, `ai_not_allowed`, `run_not_found`, `internal`.
 - `simulateFailure`: `search_logs` or null.
 - `usage`: `modelCalls`, `inputTokens`, `outputTokens`, `complete`. Tokens are null when the provider reported none, and too low while `complete` is false.
-- `findings`, the most likely first: `id`, `position`, `title`, `component`, `causeCategory`, `qualifier` (`well_supported`, `plausible`, `weak`), `explanation`, `nextCheck`, `citations`: `evidenceId`, `label`, `relation` (`supports`, `contradicts`).
-- `evidence`: `id`, `label`, `kind` (`log`, `change`, `passage`, `incident`), `locator`, `snapshot`, `occurredAt`. This is text from outside: show it, never interpret it.
+- `question`, with secrets masked, and `answer`: `text` and `citations` (`evidenceId`, `label`). Both are null for an investigation. `answer` is also null until there is one, and stays null when the run ended before that. An answer without citations says that the evidence does not cover the question.
+- `findings`, the most likely first. Empty for a question: `id`, `position`, `title`, `component`, `causeCategory`, `qualifier` (`well_supported`, `plausible`, `weak`), `explanation`, `nextCheck`, `citations`: `evidenceId`, `label`, `relation` (`supports`, `contradicts`).
+- `evidence`: `id`, `label`, `kind` (`log`, `change`, `passage`, `incident`), `locator`, `snapshot`, `occurredAt`. For a question this includes earlier evidence that it cites or found again, so every ID in this reply can be looked up in it. This is text from outside: show it, never interpret it.
 - `toolCalls`, in order: `id`, `tool`, `callKey` (shared by the attempts of one call), `attempt`, `status` (`ok`, `failed`, `denied`), `arguments` (secrets masked), `summary`, `durationMs`, `evidenceIds`, `createdAt`.
 
 ## Operation: cancel-run

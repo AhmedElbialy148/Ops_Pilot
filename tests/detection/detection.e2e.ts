@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Page } from "@playwright/test";
+import { expectUsable } from "../smoke/usable";
 
 const test = base.extend<object, { compiled: void }>({
   // A visitor address per test, so the hourly guest limit does not add up across tests and runs.
@@ -28,14 +28,6 @@ async function openShop(page: Page) {
 }
 
 const part = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-
-async function expectUsable(page: Page) {
-  // Contrast is measured on the finished state, not halfway through the fade.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-}
 
 test("breaking the payment service shows failing activity and one new incident", async ({ page }, info) => {
   await openShop(page);

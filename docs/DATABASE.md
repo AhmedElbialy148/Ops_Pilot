@@ -158,10 +158,11 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Log event, change event | batch ID per project | workspace | Intake | No | Redacted before insert |
 | Incident | number per workspace | workspace | Intake function | Status only | Active statuses: open, investigating. `fingerprint` is the service plus the rule, never the message, so one failure with several messages is one incident |
 | Investigation | incident | workspace | Runs | No | Groups the runs and evidence of one incident |
-| Run | — | workspace | Runs; the agent updates only `partial`, `notices` and the counters | Status, lease, counters | One LangGraph thread per run. `kind`: initial, follow_up. A follow-up holds its question and answer (planned). Status: queued, running, waiting_approval, completed, failed, cancelled. A `partial` flag marks incomplete evidence, and `notices` says what the reader must know. Token counts are null when no provider reported them, and incomplete when `calls_without_usage` is above zero |
+| Run | — | workspace | Runs; the agent updates only `answer`, `partial`, `notices` and the counters | Status, lease, counters, answer once | One LangGraph thread per run. `kind`: initial, follow_up. A follow-up holds its `question`, with secrets masked, and its `answer`, which is saved once. An initial run has neither. Status: queued, running, waiting_approval, completed, failed, cancelled. A `partial` flag marks incomplete evidence, and `notices` says what the reader must know. Token counts are null when no provider reported them, and incomplete when `calls_without_usage` is above zero |
 | Run event | `event_key` per run | workspace | Runs, through `private.add_run_event` | No | Numbered without gaps. The key is the same when a step repeats, so an event is stored once |
 | Tool call | `call_key` and attempt per run | workspace | Agent | No | Status: ok, failed, denied. Holds the masked arguments and the evidence it returned |
-| Evidence | label per investigation; source per run | workspace | Agent | No | Snapshot is copied text, so it survives log expiry. `kind`: log, change, passage, incident. The model cites the label, such as `L3`, and never sees an ID |
+| Answer evidence | run and evidence | workspace | Agent | No | What an answer cites, also from earlier runs. No rows when the evidence does not cover the question |
+| Evidence | label per investigation; source per run | workspace | Agent | No | A question that finds an unchanged item again uses the row and label it has. Snapshot is copied text, so it survives log expiry. `kind`: log, change, passage, incident. The model cites the label, such as `L3`, and never sees an ID |
 | Finding | position per run | workspace | Agent | No | Component and cause category come from fixed lists. Qualifier: well_supported, plausible, weak |
 | Approval | run | workspace | Agent creates; a person decides | Decision only, once | Status: pending, approved, denied, expired, cancelled. Expiry is applied when the approval is read or decided, and by the hourly job |
 | Ticket | approval | workspace | Agent creates; members edit | Yes | Status: open, in_progress, done. `position` orders each column |
@@ -181,9 +182,9 @@ Every workspace-owned table carries `workspace_id`, and child foreign keys inclu
 | I-02 | An expired guest has no access (R-14) | Security policies check `expires_at > now()` | Request at 24 h 1 s | 401 | `isolation` (planned) |
 | I-03 | One active incident per project and fingerprint (R-03) | Partial unique index while status is open or investigating; insert or update in one statement | Two batches cross the threshold together | None; the second updates | `detection` (planned) |
 | I-04 | A batch is stored once (R-13) | Unique (project, batch ID), inserted in the same transaction as its logs | App retries after a timeout | 202, same reply | `intake` (planned) |
-| I-05 | One active run of each kind per investigation (R-05) | Partial unique index on investigation and kind while status is queued, running or waiting_approval | Double-clicked Start | 200 with the active run | `runs` |
+| I-05 | One active run of each kind per investigation (R-05) | Partial unique index on investigation and kind while status is queued, running or waiting_approval | Double-clicked Start; two questions at once | 200 with the active run; 409 for a question | `runs`, `follow-up` |
 | I-06 | One server advances a run (R-07) | Lease taken by conditional update that raises `segment`; each write, checkpoints included, first locks the run and checks segment, status and lease time | A slow server wakes after its lease expired | None; it stops | `resume` |
-| I-07 | Findings cite evidence from their own investigation (R-06) | Foreign keys include the investigation | Model invents an evidence ID | Finding dropped | `citations` |
+| I-07 | Findings and answers cite evidence from their own investigation (R-06, R-08) | Foreign keys include the investigation | Model invents an evidence ID | Finding or answer dropped | `citations`, `follow-up` |
 | I-08 | A proposal is decided once, before it expires, for the text shown (R-09) | Conditional update on status, expiry, hash and the run still waiting | Approve in two tabs | 409 | `approvals` (planned) |
 | I-09 | One ticket per approved approval (R-09) | Unique `approval_id`; creation requires status approved | Ticket step repeats | None; returns the existing ticket | `approvals` (planned) |
 | I-10 | Guest limits hold under concurrency (R-14) | Conditional counter increments in the same transaction as the new run | Two starts with one run left | 429 | `limits` |
@@ -204,7 +205,7 @@ Lock order for every change to a project's incidents: workspace (shared), projec
 
 `private.lock_run` starts every write for a run. It locks the workspace (shared) and then the run; whoever adds evidence then locks the investigation. It returns the run, so that the caller can compare the segment before writing.
 
-Starting a run locks the workspace for update first, then the project and the incident. That puts the starts of one workspace in a row, so the checks for an active run and for runs left cannot be passed twice. The day's counter comes last, because all guests share it. Ending a run that is given back also locks the workspace for update before the run.
+Starting a run locks the workspace for update first, then the project and the incident. A question changes no incident, so it locks only the workspace and then the investigation (shared). That puts the starts of one workspace in a row, so the checks for an active run and for runs left cannot be passed twice. The day's counter comes last, because all guests share it. Ending a run that is given back also locks the workspace for update before the run.
 
 Concurrency timeline for I-08:
 

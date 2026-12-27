@@ -2,20 +2,24 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useActionState, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { RECORDED_EXAMPLE } from "@/server/evidence/recorded";
-import type { Blocked, Workbench } from "@/server/evidence/workbench";
+import type { Blocked, LoadedRun, Workbench } from "@/server/evidence/workbench";
 import type { StartedRun } from "@/server/runs/start";
+import { Cancel } from "./cancel";
 import { Findings } from "./findings";
 import styles from "./investigation.module.css";
-import { STAGES } from "./progress";
+import { Notices } from "./notices";
+import { Problem } from "./problem";
+import type { Progress } from "./progress";
+import { Questions } from "./questions";
 import { StartForm } from "./start-form";
 import { Steps } from "./steps";
-import { isActive, useRun, type LoadedRun } from "./use-run";
-import { describeNotice, RUN_STATUS } from "./words";
+import { isActive, useRun } from "./use-run";
+import { RUN_STATUS } from "./words";
 
 type Started = { run?: StartedRun; blocked?: Blocked; error?: string; ended?: boolean };
 
@@ -49,7 +53,22 @@ export function InvestigationPanel({ incidentId, loaded }: { incidentId: string;
       <Problem error={pending ? undefined : error} ended={ended} />
     </>
   );
-  if (run) return <RunView key={run.id} run={run} heading={heading} startForm={startForm} />;
+  // Outside the run, so that a question that is being typed stays when the investigation is repeated.
+  const [saved, setSaved] = useState(false);
+  const onSaved = useCallback(() => setSaved(true), []);
+  if (run) {
+    return (
+      <div className={styles.panel}>
+        <RunView key={run.id} run={run} heading={heading} startForm={startForm} onSaved={onSaved} />
+        {(saved || loaded.questions.ready) && (
+          <Questions
+            investigationId={run.investigationId} loaded={loaded.questions} runsLeft={loaded.runsLeft}
+            exampleId={loaded.exampleId === incidentId ? null : loaded.exampleId}
+          />
+        )}
+      </div>
+    );
+  }
   return (
     <Panel className={styles.panel} aria-labelledby="investigation">
       <h2 id="investigation" ref={heading} tabIndex={-1} className={styles.heading}>Investigation</h2>
@@ -64,9 +83,13 @@ export function InvestigationPanel({ incidentId, loaded }: { incidentId: string;
   );
 }
 
-type RunViewProps = { run: LoadedRun; heading: RefObject<HTMLHeadingElement | null>; startForm: (label: string) => ReactNode };
+type RunViewProps = {
+  run: LoadedRun; heading: RefObject<HTMLHeadingElement | null>; startForm: (label: string) => ReactNode;
+  /** The findings can be asked about now. */
+  onSaved: () => void;
+};
 
-function RunView({ run, heading, startForm }: RunViewProps) {
+function RunView({ run, heading, startForm, onSaved }: RunViewProps) {
   const router = useRouter();
   const { progress, result, status, ended, reconnecting, unread, readAgain, refresh } = useRun(run);
   const active = isActive(status);
@@ -87,6 +110,11 @@ function RunView({ run, heading, startForm }: RunViewProps) {
     if (cancelFocused.current) heading.current?.focus();
   }, [active, status, router, heading]);
 
+  const saved = findings.length > 0 || result?.status === "completed";
+  useEffect(() => {
+    if (saved) onSaved();
+  }, [saved, onSaved]);
+
   const again = status === "failed" || status === "cancelled" ? "Try again"
     : status === "completed" && result && !recorded && (result.partial || findings.length === 0) ? "Investigate again"
     : null;
@@ -98,7 +126,7 @@ function RunView({ run, heading, startForm }: RunViewProps) {
       </h2>
       {/* Changes only with the stage, so that screen readers are not flooded with every search. */}
       <div role="status" className={styles.news}>
-        {!ended && <p>{unread ? "The investigation has ended." : describeState(status, progress.current, result && findings.length)}</p>}
+        {!ended && <p>{unread ? "The investigation has ended." : describeState(status, progress, result && findings.length)}</p>}
         {reconnecting && <p className={styles.warning}>Connection lost. Reconnecting…</p>}
       </div>
       {recorded && <p className={styles.muted}>{recorded.message}</p>}
@@ -110,27 +138,20 @@ function RunView({ run, heading, startForm }: RunViewProps) {
         </div>
       )}
       {failure && <p className={styles.error}>{failure.message}</p>}
-      {(notices.length > 0 || result?.partial) && (
-        <div className={styles.notices}>
-          {result?.partial && <h3 className={styles.subheading}>Some evidence is missing</h3>}
-          <ul aria-label="Notices">
-            {notices.map(({ code, message }) => <li key={message} data-code={code} className={styles.outside}>{describeNotice(message)}</li>)}
-          </ul>
-        </div>
-      )}
+      <Notices notices={notices} partial={result?.partial} />
       {result && findings.length > 0 && <Findings findings={findings} evidence={result.evidence} />}
       <Steps progress={progress} />
       {!active && !ended && <p><Link href={`/investigations/${run.id}`}>See how this investigation worked</Link></p>}
-      {active && !ended && <Cancel runId={run.id} onDone={refresh} onFocusChange={(has) => (cancelFocused.current = has)} />}
+      {active && !ended && <Cancel runId={run.id} what="investigation" onDone={refresh} onFocusChange={(has) => (cancelFocused.current = has)} />}
       {again && !ended && startForm(again)}
     </Panel>
   );
 }
 
-function describeState(status: LoadedRun["status"], current: number | null, findings: number | null): string {
+function describeState(status: LoadedRun["status"], { current, stages }: Progress, findings: number | null): string {
   if (status === "queued") return "Waiting to start…";
   if (status === "running") {
-    return current === null ? "Starting…" : `Step ${current + 1} of ${STAGES.length}: ${STAGES[current]!.name}`;
+    return current === null ? "Starting…" : `Step ${current + 1} of ${stages.length}: ${stages[current]!.name}`;
   }
   if (status === "failed") return "The investigation failed. What it had collected is kept.";
   if (status === "cancelled") return "The investigation was cancelled. What it had collected is kept.";
@@ -138,47 +159,6 @@ function describeState(status: LoadedRun["status"], current: number | null, find
   return findings === 0 ? "No cause was found."
     : `${findings} likely ${findings === 1 ? "cause" : "causes"} found.`;
 }
-
-type CancelProps = { runId: string; onDone: () => Promise<unknown>; onFocusChange: (hasFocus: boolean) => void };
-
-function Cancel({ runId, onDone, onFocusChange }: CancelProps) {
-  const [{ error, ended }, cancel, pending] = useActionState(async (): Promise<Started> => {
-    try {
-      const reply = await fetch(`/api/runs/${runId}/cancel`, { method: "POST", signal: AbortSignal.timeout(15_000) });
-      if (reply.ok || reply.status === 409) {
-        // The stream reports the end too. If this fails, that is enough.
-        await onDone().catch(() => {});
-        return {};
-      }
-      return { error: (await reply.json()).detail, ended: reply.status === 401 };
-    } catch {
-      return { error: "OpsPilot did not answer. Check your connection and try again." };
-    }
-  }, {});
-  return (
-    <form action={cancel} className={styles.start}>
-      <div className={styles.row}>
-        <Button
-          type="submit" variant="secondary" aria-disabled={pending} className={pending ? styles.pending : ""}
-          onFocus={() => onFocusChange(true)}
-          onBlur={() => onFocusChange(false)}
-          onClick={(event: MouseEvent) => pending && event.preventDefault()}
-        >
-          {pending ? "Cancelling…" : "Cancel investigation"}
-        </Button>
-        <span className={styles.muted}>You can leave this page. The investigation continues when you come back.</span>
-      </div>
-      <Problem error={pending ? undefined : error} ended={ended} />
-    </form>
-  );
-}
-
-/** Always present, so that screen readers announce what appears in it. */
-const Problem = ({ error, ended }: { error?: string; ended?: boolean }) => (
-  <div role="alert" className={styles.error}>
-    {error && <p>{error} {ended && <Link href="/">Go to the start page</Link>}</p>}
-  </div>
-);
 
 const BLOCKED: Record<Blocked, true> = {
   state_conflict: true, ai_not_allowed: true, guest_runs_disabled: true, run_limit_reached: true, daily_limit_reached: true,

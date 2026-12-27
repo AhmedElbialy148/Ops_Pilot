@@ -3,7 +3,7 @@ import type { CallStatus } from "./store";
 
 /** Something the reader of the result must know. */
 export type Notice = {
-  code: "tool_failed" | "limit_reached" | "evidence_left_out" | "finding_dropped" | "no_runbook" | "no_findings";
+  code: "tool_failed" | "limit_reached" | "evidence_left_out" | "finding_dropped" | "answer_dropped" | "no_runbook" | "no_findings";
   message: string;
 };
 

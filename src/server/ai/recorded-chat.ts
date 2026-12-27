@@ -10,9 +10,11 @@ type Item = { label: string; source: string; service: string; at: string; text: 
 export const recordedChat: ChatModel = {
   async ask({ messages, tools, output }) {
     const evidence = readEvidence(messages);
-    const message = output
-      ? new AIMessage(JSON.stringify({ findings: conclude(evidence, output) }))
-      : nextSearch(messages, evidence, (tools ?? []).map((tool) => tool.name));
+    const question = readQuestion(messages);
+    const offered = (tools ?? []).map((tool) => tool.name);
+    const message = question !== null
+      ? output ? new AIMessage(JSON.stringify(reply(question, evidence))) : searchFor(question, messages, evidence, offered)
+      : output ? new AIMessage(JSON.stringify({ findings: conclude(evidence, output) })) : nextSearch(messages, evidence, offered);
     return { message, usage: null };
   },
 };
@@ -29,18 +31,20 @@ function nextSearch(messages: BaseMessage[], evidence: Item[], offered: string[]
       : messages.some((message) => ToolMessage.isInstance(message) && message.name === "search_runbooks")
         ? []
         : [{ name: "search_runbooks", args: { query: mainSymptom(evidence) } }];
-  const calls = searches.filter((search) => offered.includes(search.name));
-  return new AIMessage({
+  return searching(searches.filter((search) => offered.includes(search.name)), asked);
+}
+
+const searching = (calls: { name: string; args: Record<string, unknown> }[], asked: number) =>
+  new AIMessage({
     content: calls.length ? "" : "done",
     tool_calls: calls.map((call, index) => ({ ...call, id: `recorded-${asked + index + 1}`, type: "tool_call" as const })),
   });
-}
 
-/** Evidence lines look like: L3 {"source":"...","at":"...","text":"..."} */
+/** Evidence lines look like: L3 {"source":"...","at":"...","text":"..."}. Items that were left out for length have no text. */
 function readEvidence(messages: BaseMessage[]): Item[] {
   return messages.flatMap((message) =>
     [...message.text.matchAll(/^([LCRI]\d+) (\{.*\})$/gm)].map(([, label, json]) => {
-      const { source, at = "", text } = JSON.parse(json!) as { source: string; at?: string; text: string };
+      const { source, at = "", text = "" } = JSON.parse(json!) as { source: string; at?: string; text?: string };
       return { label: label!, source, service: source.split(" / ")[0]!, at, text };
     }));
 }
@@ -164,4 +168,64 @@ function conclude(evidence: Item[], output: JsonSchema): object[] {
 function allowedComponents(output: JsonSchema): string[] {
   const { properties } = output as { properties?: { findings?: { items?: { properties?: { component?: { enum?: string[] } } } } } };
   return properties?.findings?.items?.properties?.component?.enum ?? [];
+}
+
+/** As describeKnown() writes it. Null in an investigation. */
+function readQuestion(messages: BaseMessage[]): string | null {
+  for (const message of messages) {
+    const [, json] = /^The question:\n<data-\w+>\n(".*")$/m.exec(message.text) ?? [];
+    if (json) return JSON.parse(json) as string;
+  }
+  return null;
+}
+
+/** Looks once for a service that the evidence does not mention. */
+function searchFor(question: string, messages: BaseMessage[], evidence: Item[], offered: string[]): AIMessage {
+  const asked = messages.some((message) => ToolMessage.isInstance(message));
+  const service = asked ? undefined : servicesIn(question).find((name) => !evidence.some((item) => item.service === name));
+  return searching(service && offered.includes("search_logs") ? [{ name: "search_logs", args: { service } }] : [], 0);
+}
+
+/** "the newsletter service" and "newsletter-service" name a service. "This service" does not. */
+function servicesIn(question: string): string[] {
+  const names = [...question.toLowerCase().matchAll(/\b([a-z][a-z\d]*(?:-[a-z\d]+)+)\b|\b([a-z][a-z\d]*) service\b/g)]
+    .flatMap(([, whole, first]) => whole ?? (/^(?:the|this|that|a|an|any|each|every|which|what|one|same|other|affected|failing|broken)$/.test(first!) ? [] : `${first}-service`));
+  return [...new Set(names)];
+}
+
+const MISSING = { citations: [], covered: false, answer: "The evidence says nothing about this." };
+
+/** Knows what happened when, what changed and what a cause looks like. Everything else is not covered. */
+function reply(question: string, evidence: Item[]): object {
+  const named = servicesIn(question);
+  const about = named.length ? evidence.filter((item) => named.includes(item.service)) : evidence;
+  const byTime = (label: string) => about.filter((item) => item.label.startsWith(label) && item.at).sort((a, b) => a.at.localeCompare(b.at));
+  const [logs, changes] = [byTime("L"), byTime("C")];
+  const first = logs.find(isError);
+  const change = changes.at(-1);
+  const time = ({ at }: Item) => `${at.slice(11, 19)} UTC`;
+  const found = (answer: string, ...cited: Item[]) => ({ citations: cited.map(({ label }) => label), covered: true, answer });
+
+  if (/\bchange|\bdeploy|\brelease|\bsetting/i.test(question)) {
+    if (!change) return MISSING;
+    const text = `The last change was in ${change.service} at ${time(change)}: ${change.text.slice(0, 300)}`;
+    if (!/\b(?:before|after|since)\b/i.test(question) || !first) return found(text, change);
+    const before = first.at < change.at;
+    const yes = /\bbefore\b/i.test(question) === before;
+    return found(
+      `${yes ? "Yes" : "No"}. The first error that was collected is from ${time(first)}, ${before ? "before" : "after"} the last change. ${text}`,
+      first, change);
+  }
+  if (/\bwhy\b|\bcause/i.test(question)) {
+    for (const rule of RULES) {
+      const cause = rule(logs, changes);
+      if (cause) return found(`${cause.title}. ${cause.explanation}`, ...cause.decisive);
+    }
+    return MISSING;
+  }
+  if (first && (named.length || /\bwhen\b|\bstart|\bbegin|\bbegan|\bfirst\b|\berror/i.test(question))) {
+    return found(`The first error that was collected is from ${first.service} at ${time(first)}: ${first.text.slice(0, 300)}`, first);
+  }
+  if (named.length && about.length) return found(`Nothing that was collected about ${named.join(" and ")} is an error.`, ...about.slice(0, 3));
+  return MISSING;
 }

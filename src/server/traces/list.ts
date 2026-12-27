@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { pool } from "@/server/db/privileged";
 import { parse } from "@/server/http/validate";
+import { maskText } from "@/server/intake/mask";
 import type { Run, RunStatus } from "@/server/runs/run";
 
 const DEFAULT_LIMIT = 50;
@@ -37,6 +38,8 @@ const querySchema = z.strictObject({
 
 export type RunItem = Pick<Run, "id" | "status" | "createdAt" | "startedAt" | "finishedAt" | "usage"> & {
   incident: { id: string; number: number; title: string };
+  /** What was asked, with secrets masked. Null for an investigation. */
+  question: string | null;
 };
 
 export type RunList = {
@@ -47,14 +50,14 @@ export type RunList = {
 
 /** What toItem() needs, from RUN_TABLES. */
 export const RUN_COLUMNS = `r.id, r.status, r.created_at, r.started_at, r.finished_at, r.model_calls, r.input_tokens,
-  r.output_tokens, r.calls_without_usage, i.id as incident_id, i.number, i.title`;
+  r.output_tokens, r.calls_without_usage, r.question, i.id as incident_id, i.number, i.title`;
 export const RUN_TABLES = `public.runs r
   join public.investigations v on v.id = r.investigation_id and v.workspace_id = r.workspace_id
   join public.incidents i on i.id = v.incident_id and i.workspace_id = r.workspace_id`;
 
 type Row = {
   id: string; status: RunStatus; created_at: Date; started_at: Date | null; finished_at: Date | null; model_calls: number;
-  input_tokens: number | null; output_tokens: number | null; calls_without_usage: number;
+  input_tokens: number | null; output_tokens: number | null; calls_without_usage: number; question: string | null;
   incident_id: string; number: number; title: string;
 };
 
@@ -65,6 +68,8 @@ export const toItem = (row: Row): RunItem => ({
   startedAt: row.started_at?.toISOString() ?? null,
   finishedAt: row.finished_at?.toISOString() ?? null,
   incident: { id: row.incident_id, number: row.number, title: row.title },
+  // Masked when it was saved too, like everything else in a trace.
+  question: row.question === null ? null : maskText(row.question),
   usage: {
     modelCalls: row.model_calls, inputTokens: row.input_tokens, outputTokens: row.output_tokens,
     complete: row.calls_without_usage === 0,

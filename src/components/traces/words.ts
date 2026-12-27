@@ -18,6 +18,7 @@ const STEPS: Record<string, string> = {
   collect: "Choose what to search",
   use_tools: "Search",
   analyse: "Analyse the evidence",
+  answer: "Answer the question",
   validate_citations: "Check the citations",
   finish: "Finish",
 };

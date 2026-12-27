@@ -34,6 +34,9 @@ export type Finding = {
   citations: { evidenceId: string; label: string; relation: "supports" | "contradicts" }[];
 };
 
+/** The answer to a question. Without citations, the evidence does not cover it. */
+export type Answer = { text: string; citations: { evidenceId: string; label: string }[] };
+
 /** Text copied from logs, changes and documents. Show it, never interpret it. */
 export type EvidenceItem = {
   id: string; label: string; kind: EvidenceKind; locator: string; snapshot: string; occurredAt: string | null;
@@ -55,6 +58,10 @@ export type ToolCall = {
 };
 
 export type Run = RunSummary & {
+  /** Null for an investigation. */
+  question: string | null;
+  /** Null for an investigation, and until the question was answered. */
+  answer: Answer | null;
   startedAt: string | null;
   finishedAt: string | null;
   /** Evidence may be missing. The notices say why. */
@@ -65,7 +72,7 @@ export type Run = RunSummary & {
   /** Tokens are null when the provider reported none, and too low while `complete` is false. */
   usage: { modelCalls: number; inputTokens: number | null; outputTokens: number | null; complete: boolean };
   findings: Finding[];
-  /** In the order of collection, by kind. */
+  /** In the order of collection, by kind. For a question also earlier evidence that it found again or cites. */
   evidence: EvidenceItem[];
   /** In the order in which they happened. */
   toolCalls: ToolCall[];
@@ -103,7 +110,7 @@ export async function findRun(workspaceId: string, id: string): Promise<Run | nu
   if (!isRunId(id)) return null;
   // One statement, so that all parts are from the same moment.
   const { rows: [row] } = await pool().query(
-    `select s.*, r.started_at, r.finished_at, r.partial, r.notices, r.failure, r.simulate_failure, r.model_calls,
+    `select s.*, r.question, r.answer, r.started_at, r.finished_at, r.partial, r.notices, r.failure, r.simulate_failure, r.model_calls,
        r.input_tokens, r.output_tokens, r.calls_without_usage,
        (select coalesce(jsonb_agg(jsonb_build_object(
             'id', f.id, 'position', f.position, 'title', f.title, 'component', f.component, 'causeCategory', f.cause_category,
@@ -113,10 +120,16 @@ export async function findRun(workspaceId: string, id: string): Promise<Run | nu
                           from public.finding_evidence l join public.evidence e on e.id = l.evidence_id
                           where l.finding_id = f.id and l.workspace_id = $1)) order by f.position), '[]')
         from public.findings f where f.workspace_id = $1 and f.run_id = r.id) as findings,
+       (select coalesce(jsonb_agg(jsonb_build_object('evidenceId', e.id, 'label', e.label)
+            order by e.kind, substr(e.label, 2)::int), '[]')
+        from public.answer_evidence l join public.evidence e on e.id = l.evidence_id
+        where l.workspace_id = $1 and l.run_id = r.id) as citations,
        (select coalesce(jsonb_agg(jsonb_build_object(
             'id', e.id, 'label', e.label, 'kind', e.kind, 'locator', e.locator, 'snapshot', e.snapshot, 'occurredAt', e.occurred_at)
             order by e.kind, substr(e.label, 2)::int), '[]')
-        from public.evidence e where e.workspace_id = $1 and e.run_id = r.id) as evidence,
+        from public.evidence e where e.workspace_id = $1 and e.investigation_id = r.investigation_id and (e.run_id = r.id
+          or e.id in (select l.evidence_id from public.answer_evidence l where l.workspace_id = $1 and l.run_id = r.id)
+          or e.id in (select unnest(c.evidence_ids) from public.tool_calls c where c.workspace_id = $1 and c.run_id = r.id))) as evidence,
        (select coalesce(jsonb_agg(jsonb_build_object(
             'id', c.id, 'tool', c.tool, 'callKey', c.call_key, 'attempt', c.attempt, 'status', c.status, 'arguments', c.arguments,
             'summary', c.summary, 'durationMs', c.duration_ms, 'evidenceIds', c.evidence_ids, 'createdAt', c.created_at)
@@ -130,6 +143,8 @@ export async function findRun(workspaceId: string, id: string): Promise<Run | nu
   const time = (value: Date | string | null) => value && new Date(value).toISOString();
   return {
     ...toSummary(row),
+    question: row.question,
+    answer: row.answer === null ? null : { text: row.answer, citations: row.citations },
     startedAt: time(row.started_at),
     finishedAt: time(row.finished_at),
     partial: row.partial,

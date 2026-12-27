@@ -63,10 +63,12 @@ export interface Store {
   /** The saved attempts of one call, first attempt first. */
   attempts(callKey: string): Promise<Call[]>;
   saveCall(call: NewCall, items?: NewEvidence[]): Promise<Call>;
-  /** What this run collected, in the order of collection. */
+  /** What may be cited, in the order of collection: what this run collected or, for a question, its whole investigation. */
   evidence(): Promise<Evidence[]>;
-  /** `supporting` and `contradicting` hold labels of this run's evidence. Returns the IDs in the same order. */
+  /** `supporting` and `contradicting` hold labels from evidence(). Returns the IDs in the same order. */
   saveFindings(findings: PlacedFinding[]): Promise<string[]>;
+  /** The answer to this run's question. `labels` are from evidence(). */
+  saveAnswer(text: string, labels: string[]): Promise<void>;
   saveProgress(progress: Progress): Promise<void>;
 }
 
@@ -75,8 +77,12 @@ const EVIDENCE = "e.id, e.label, e.kind, e.source, e.locator, e.snapshot, e.occu
 type EvidenceRow = Omit<Evidence, "at"> & { occurred_at: Date | null };
 const toEvidence = ({ occurred_at, ...row }: EvidenceRow): Evidence => ({ ...row, at: occurred_at?.toISOString() ?? null });
 
-export function postgresStore(run: { id: string; workspaceId: string; investigationId: string }, write: Write): Store {
+export function postgresStore(
+  run: { id: string; workspaceId: string; investigationId: string; kind?: "initial" | "follow_up" }, write: Write,
+): Store {
   const scope = [run.workspaceId, run.id];
+  /** A question builds on what earlier runs collected. An investigation starts from nothing, also when it is repeated. */
+  const shared = run.kind === "follow_up";
 
   async function attempts(db: Db, callKey: string): Promise<Call[]> {
     const { rows } = await db.query(
@@ -86,8 +92,8 @@ export function postgresStore(run: { id: string; workspaceId: string; investigat
       [...scope, callKey],
     );
     const { rows: found } = await db.query(
-      `select ${EVIDENCE} from public.evidence e where e.workspace_id = $1 and e.run_id = $2 and e.id = any ($3)`,
-      [...scope, rows.flatMap((row) => row.evidence_ids)],
+      `select ${EVIDENCE} from public.evidence e where e.workspace_id = $1 and e.investigation_id = $2 and e.id = any ($3)`,
+      [run.workspaceId, run.investigationId, rows.flatMap((row) => row.evidence_ids)],
     );
     const byId = new Map(found.map((row) => [row.id, toEvidence(row)]));
     return rows.map(({ evidence_ids, ...call }) => ({
@@ -95,14 +101,19 @@ export function postgresStore(run: { id: string; workspaceId: string; investigat
     }));
   }
 
-  /** Saves what is new and gives it the next free labels. */
+  /** Saves what is new and gives it the next free labels. A question finds unchanged items under the labels they have. */
   async function collect(db: Db, items: NewEvidence[]): Promise<string[]> {
     // A follow-up can collect for the same investigation at the same time, and labels are shared.
     await db.query("select 1 from public.investigations where workspace_id = $1 and id = $2 for no key update",
       [run.workspaceId, run.investigationId]);
     const { rows: known } = await db.query(
-      "select id, source from public.evidence where workspace_id = $1 and run_id = $2 and source = any ($3)",
-      [...scope, items.map((item) => item.source)],
+      `select e.id, e.source from public.evidence e
+       join jsonb_to_recordset($4) as item (source text, locator text, snapshot text) on item.source = e.source
+       where e.workspace_id = $1 and e.investigation_id = $2
+         and (e.run_id = $3 or $5 and e.locator = item.locator and e.snapshot = item.snapshot)
+       -- For the same source, the last one counts: the oldest label, unless this run has one of its own.
+       order by e.run_id = $3, substr(e.label, 2)::int desc`,
+      [run.workspaceId, run.investigationId, run.id, JSON.stringify(items), shared],
     );
     const ids = new Map<string, string>(known.map((row) => [row.source, row.id]));
     const { rows: used } = await db.query(
@@ -130,9 +141,10 @@ export function postgresStore(run: { id: string; workspaceId: string; investigat
 
   async function evidence(db: Db): Promise<Evidence[]> {
     const { rows } = await db.query(
-      `select ${EVIDENCE} from public.evidence e where e.workspace_id = $1 and e.run_id = $2
+      `select ${EVIDENCE} from public.evidence e
+       where e.workspace_id = $1 and e.investigation_id = $2 and ($4 or e.run_id = $3)
        order by e.kind, substr(e.label, 2)::int`,
-      scope,
+      [run.workspaceId, run.investigationId, run.id, shared],
     );
     return rows.map(toEvidence);
   }
@@ -187,6 +199,21 @@ export function postgresStore(run: { id: string; workspaceId: string; investigat
           }
         }
         return ids;
+      }),
+
+    saveAnswer: (text, labels) =>
+      write(async (db) => {
+        const byLabel = new Map((await evidence(db)).map((item) => [item.label, item.id]));
+        const { rowCount } = await db.query(
+          "update public.runs set answer = $3 where workspace_id = $1 and id = $2 and answer is null", [...scope, text]);
+        if (!rowCount) return;
+        for (const label of labels) {
+          // As in saveFindings, the table refuses an unknown label.
+          await db.query(
+            "insert into public.answer_evidence (workspace_id, investigation_id, run_id, evidence_id) values ($1, $2, $3, $4)",
+            [run.workspaceId, run.investigationId, run.id, byLabel.get(label) ?? null],
+          );
+        }
       }),
 
     saveProgress: ({ usage, partial, notices }) =>

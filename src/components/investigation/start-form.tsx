@@ -17,7 +17,7 @@ type Props = {
 
 /** Starts an investigation, or says why that is not possible and what to do instead. */
 export function StartForm({ action, pending, label, blocked, runsLeft, demo, exampleId }: Props) {
-  if (blocked) return <NotPossible blocked={blocked} exampleId={exampleId} />;
+  if (blocked) return <NotPossible blocked={blocked} reason={REASON[blocked]} exampleId={exampleId} />;
   return (
     <form action={action} className={styles.start} aria-label={label}>
       {demo && (
@@ -53,10 +53,11 @@ const REASON: Record<Blocked, string> = {
   daily_limit_reached: "Today's demo investigations are used up. Try again after midnight UTC.",
 };
 
-function NotPossible({ blocked, exampleId }: { blocked: Blocked; exampleId: string | null }) {
+/** Why the AI cannot be used now, and what to do instead. */
+export function NotPossible({ blocked, reason, exampleId }: { blocked: Blocked; reason: string; exampleId: string | null }) {
   return (
     <div className={styles.blocked}>
-      <p>{REASON[blocked]}</p>
+      <p>{reason}</p>
       {blocked === "state_conflict" ? <p><Link href="/incidents">Show all incidents</Link></p>
         : blocked !== "ai_not_allowed" && exampleId && (
           <p><Link href={`/incidents/${exampleId}`}>Open the recorded example</Link></p>

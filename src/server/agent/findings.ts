@@ -29,9 +29,9 @@ export type Finding = {
 };
 
 const keysOf = <Key extends string>(list: Record<Key, string>) => Object.keys(list) as [Key, ...Key[]];
-const text = (max: number) => z.string().trim().min(1).transform((value) => clean(value, max));
+export const text = (max: number) => z.string().trim().min(1).transform((value) => clean(value, max));
 /** A model may write [L3] for L3. */
-const labels = z.array(z.string()).transform((list) =>
+export const labels = z.array(z.string()).transform((list) =>
   [...new Set(list.map((label) => clean(label.trim().replace(/^\[(.*)\]$/, "$1"), 40)))].slice(0, MAX_LABELS));
 
 /** There is no field for a number that says how sure the model is, and other fields are dropped. */
@@ -52,6 +52,15 @@ const findingSchema = (components: string[]) =>
 export const outputSchema = (components: string[]) =>
   z.toJSONSchema(z.object({ findings: z.array(findingSchema(components)) }), { io: "input" }) as JsonSchema;
 
+/** Undefined when it is not JSON. Some models wrap JSON in a code block even when asked not to. */
+export function readJson(reply: string): unknown {
+  try {
+    return JSON.parse(reply.trim().replace(/^```(?:json)?\s*([^]*?)\s*```$/, "$1"));
+  } catch {
+    return undefined;
+  }
+}
+
 export type Checked =
   | { finding: Finding; problems: null }
   /** `draft` is what the model wrote, as text. */
@@ -59,13 +68,7 @@ export type Checked =
 
 /** Checks each finding on its own, so that one mistake does not cost the others. */
 export function checkFindings(reply: string, components: string[], known: ReadonlySet<string>): Checked[] {
-  let drafts: unknown;
-  try {
-    // Some models wrap JSON in a code block even when asked not to.
-    drafts = (JSON.parse(reply.trim().replace(/^```(?:json)?\s*([^]*?)\s*```$/, "$1")) as { findings?: unknown } | null)?.findings;
-  } catch {
-    drafts = undefined;
-  }
+  const drafts = (readJson(reply) as { findings?: unknown } | null | undefined)?.findings;
   if (!Array.isArray(drafts)) {
     return [{ finding: null, problems: ["The reply was not JSON with a list named findings."], draft: clean(reply, 1_000) }];
   }

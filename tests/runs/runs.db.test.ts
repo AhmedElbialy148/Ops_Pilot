@@ -359,9 +359,10 @@ it("shows only what the contract names", async () => {
   await received(await as(me).events(run.id));
   const result = await readRun(me, run.id);
   expect(Object.keys(result).sort()).toEqual([
-    "createdAt", "evidence", "failure", "findings", "finishedAt", "id", "incidentId", "investigationId", "kind", "notices",
-    "partial", "simulateFailure", "startedAt", "status", "toolCalls", "usage",
+    "answer", "createdAt", "evidence", "failure", "findings", "finishedAt", "id", "incidentId", "investigationId", "kind", "notices",
+    "partial", "question", "simulateFailure", "startedAt", "status", "toolCalls", "usage",
   ]);
+  expect(result).toMatchObject({ question: null, answer: null });
   expect(result.usage).toEqual({ modelCalls: 4, inputTokens: null, outputTokens: null, complete: false });
   const known = new Map(result.evidence.map((item) => [item.id, item]));
   for (const cited of result.findings[0]!.citations) expect(known.get(cited.evidenceId)).toMatchObject({ label: cited.label });

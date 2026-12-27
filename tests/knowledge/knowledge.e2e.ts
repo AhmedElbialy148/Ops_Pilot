@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Page } from "@playwright/test";
+import { expectUsable } from "../smoke/usable";
 
 const test = base.extend<object, { compiled: void }>({
   // A visitor address per test, so the hourly guest limit does not add up across tests and runs.
@@ -28,12 +28,6 @@ async function openKnowledge(page: Page) {
   await page.getByRole("navigation").getByRole("link", { name: "Knowledge" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
   await expect(library(page).first()).toBeVisible();
-}
-
-async function expectUsable(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 }
 
 const field = (page: Page) => page.getByRole("searchbox", { name: "Search runbooks and past incidents" });

@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { RunEvent, RunResult, Workbench } from "@/server/evidence/workbench";
+import type { LoadedRun, RunEvent, RunResult } from "@/server/evidence/workbench";
 import type { RunStatus } from "@/server/runs/run";
 import { mergeEvents, readProgress } from "./progress";
-
-export type LoadedRun = NonNullable<Workbench["run"]>;
 
 const EVENT_TYPES = [
   "step_started", "step_finished", "tool_started", "tool_finished", "tool_denied", "warning", "finding", "run_status",
@@ -30,7 +28,7 @@ async function readRun(id: string): Promise<Read> {
  * The stream begins with the first event again, which is why events go by their number.
  */
 export function useRun(loaded: LoadedRun) {
-  const { id } = loaded;
+  const { id, kind } = loaded;
   const [live, setLive] = useState<RunEvent[]>([]);
   const [fetched, setFetched] = useState<RunResult | null>(null);
   const [lost, setLost] = useState(false);
@@ -39,7 +37,7 @@ export function useRun(loaded: LoadedRun) {
   const [unread, setUnread] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  const progress = useMemo(() => readProgress(mergeEvents(loaded.events, live)), [loaded.events, live]);
+  const progress = useMemo(() => readProgress(mergeEvents(loaded.events, live), kind), [loaded.events, live, kind]);
   const result = loaded.result ?? fetched;
   const status = result?.status ?? progress.status ?? loaded.status;
   const listening = isActive(status) && ended === null;

@@ -31,6 +31,15 @@ describe("the stages", () => {
   });
 });
 
+it("shows a question with a stage of its own", () => {
+  const { stages, activity } = readProgress([status("running"), step("collect"), step("answer"), step("answer", "finished")], "follow_up");
+  expect(stages).toEqual([
+    { name: "Collect evidence", state: "done" }, { name: "Answer", state: "running" }, { name: "Check citations", state: "waiting" },
+    { name: "Finish", state: "waiting" },
+  ]);
+  expect(activity).toMatchObject([{ text: "Summary of answer.", state: "ok" }]);
+});
+
 describe("the activity", () => {
   it("shows a failed search, the second try and its result", () => {
     const events = [search("started", 1)];

@@ -15,7 +15,6 @@ const FAILURES: Record<FailureCode, string> = {
   provider_no_key: "The AI provider is not set up.",
   run_not_found: "The incident of this investigation no longer exists.",
   ai_not_allowed: "AI use was turned off for this project.",
-  kind_not_supported: "This kind of run is not supported.",
   internal: "Something went wrong in OpsPilot. Try again.",
 };
 

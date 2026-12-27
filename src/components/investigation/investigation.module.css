@@ -13,7 +13,7 @@
 .warning { color: var(--warning); }
 .error { color: var(--danger); font-size: 13px; }
 /* Keeps its place in the document, so that it is announced, without a gap in the layout. */
-.error:empty { position: absolute; }
+.error:empty, .news:empty { position: absolute; }
 
 /* Text from an app, a document or an AI: any length, any characters, and its direction must not leak out. */
 .outside { overflow-wrap: anywhere; unicode-bidi: isolate; }
@@ -108,6 +108,31 @@
   border-top: 1px solid var(--border);
 }
 .activity .state { font-size: 12px; }
+
+/* Questions */
+
+.questions { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.question { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px; border: 1px solid var(--border-strong); border-radius: var(--radius-small); background: var(--surface-sunken); font-size: 13px; }
+.question h5 { margin: 0 0 6px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+/* Line breaks are part of what was written. */
+.asked, .answer { max-width: 80ch; white-space: pre-wrap; }
+.asked { color: var(--text-strong); font-weight: 700; }
+
+.ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.ask label { color: var(--text-strong); font-size: 13px; font-weight: 700; }
+.ask textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  color: var(--text-strong);
+  font: 14px/1.5 var(--font-mono);
+  resize: vertical;
+}
+.ask textarea[aria-invalid="true"] { border-color: var(--danger-border); }
+.ask textarea:read-only { color: var(--text-muted); }
 
 /* The open evidence */
 

@@ -1,14 +1,18 @@
-import type { RunStatus } from "@/server/runs/run";
+import type { RunStatus, RunSummary } from "@/server/runs/run";
 import type { RunEvent } from "@/server/evidence/workbench";
 import { describeTool } from "./words";
 
 /** The stages that people see. The agent repeats some of its steps, so one stage can cover several. */
-export const STAGES = [
+const STAGES = [
   { name: "Collect evidence", steps: ["collect", "use_tools"] },
   { name: "Analyse", steps: ["analyse"] },
   { name: "Check citations", steps: ["validate_citations"] },
   { name: "Finish", steps: ["finish"] },
 ] as const;
+const ANSWER_STAGE = { name: "Answer", steps: ["answer"] } as const;
+
+const stagesOf = (kind: RunSummary["kind"]) =>
+  kind === "initial" ? STAGES : STAGES.map((stage) => (stage.name === "Analyse" ? ANSWER_STAGE : stage));
 
 export type StageState = "waiting" | "running" | "done" | "stopped";
 export type Activity = {
@@ -29,7 +33,8 @@ export type Progress = {
 };
 
 /** What the stored events say, and nothing else. Types that are not known here are ignored. */
-export function readProgress(events: RunEvent[]): Progress {
+export function readProgress(events: RunEvent[], kind: RunSummary["kind"] = "initial"): Progress {
+  const all = stagesOf(kind);
   let status: RunStatus | null = null;
   let current: number | null = null;
   const activity: Activity[] = [];
@@ -40,10 +45,10 @@ export function readProgress(events: RunEvent[]): Progress {
     if (type === "run_status") status = data.status as RunStatus;
     if (type === "warning") notices.push({ code: text(data.code), message: text(data.message) });
     if (type === "step_started") {
-      const stage = STAGES.findIndex(({ steps }) => (steps as readonly string[]).includes(text(data.step)));
+      const stage = all.findIndex(({ steps }) => (steps as readonly string[]).includes(text(data.step)));
       if (stage >= 0) current = stage;
     }
-    if (type === "step_finished" && (data.step === "analyse" || data.step === "validate_citations")) {
+    if (type === "step_finished" && ["analyse", "answer", "validate_citations"].includes(text(data.step))) {
       activity.push({ seq, text: text(data.summary), state: "ok" });
     }
     if (type === "tool_denied") activity.push({ seq, text: `${text(data.reason)} (${text(data.tool)})`, state: "refused" });
@@ -65,7 +70,7 @@ export function readProgress(events: RunEvent[]): Progress {
   }
 
   const over = status !== null && status !== "queued" && status !== "running";
-  const stages = STAGES.map(({ name }, index) => {
+  const stages = all.map(({ name }, index) => {
     const state: StageState =
       status === "completed" || status === "waiting_approval" || (current !== null && index < current) ? "done"
       : index !== current ? "waiting"

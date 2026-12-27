@@ -10,6 +10,9 @@
 }
 .row:hover { background: var(--surface-selected); }
 .incident { display: grid; overflow-wrap: anywhere; }
+/* Any length. The whole question is on the run's own page. */
+.question { display: -webkit-box; overflow: hidden; font-size: 12px; unicode-bidi: isolate; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.asked { max-width: 80ch; white-space: pre-wrap; }
 .numbers { display: grid; color: var(--text-muted); font-size: 12px; }
 
 /* One run */

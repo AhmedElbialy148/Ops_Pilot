@@ -1,8 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Page } from "@playwright/test";
 import pg from "pg";
 import { readLocalSettings } from "../../scripts/dev.mjs";
+import { expectUsable } from "../smoke/usable";
 
 const test = base.extend<object, { compiled: void; db: pg.Pool }>({
   // A visitor address per test, so the hourly guest limit does not add up across tests and runs.
@@ -67,12 +67,6 @@ async function addRun(db: pg.Pool, workspaceId: string, incidentId: string, stat
 }
 const addEvent = (db: pg.Pool, runId: string, key: string, type: string, data: object) =>
   db.query("select private.add_run_event($1, $2, $3, $4)", [runId, key, type, JSON.stringify(data)]);
-
-async function expectUsable(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-}
 
 const nav = (page: Page, name: string) => page.getByRole("navigation").getByRole("link", { name });
 const rows = (page: Page) => page.getByRole("list", { name: "Investigations", exact: true }).getByRole("listitem");

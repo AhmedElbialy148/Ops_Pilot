@@ -129,7 +129,7 @@ it("filters by status, and returns only what the screen needs", async () => {
   expect(items.find((run) => added.includes(run.id))).toEqual({
     id: expect.any(String), status: "failed", createdAt: "2026-12-01T10:00:00.123Z",
     startedAt: "2026-12-01T10:00:00.123Z", finishedAt: "2026-12-01T10:00:02.123Z",
-    incident: { id: expect.any(String), number: expect.any(Number), title: "Repeated errors in payment-service" },
+    incident: { id: expect.any(String), number: expect.any(Number), title: "Repeated errors in payment-service" }, question: null,
     usage: { modelCalls: 0, inputTokens: null, outputTokens: null, complete: true },
   });
 });

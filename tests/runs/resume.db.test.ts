@@ -9,7 +9,7 @@ import { advanceRun } from "@/server/runs/execute";
 import { LeaseLost, takeLease } from "@/server/runs/lease";
 import { everything, savedFor, scripted, textOf, type TestRun } from "../agent/helpers";
 import { removeCreatedGuests } from "../access/helpers";
-import { as, expireLease, inOwnProcess, owner, readRun, received, savedStates, started, stored, until, type Kill } from "./helpers";
+import { as, asked, expireLease, inOwnProcess, investigated, owner, readRun, received, savedStates, started, stored, until, type Kill } from "./helpers";
 
 vi.mock("next/headers", async () => (await import("./helpers")).headersMock());
 vi.mock("next/server", async (original) => (await import("./helpers")).serverMock(original as () => Promise<object>));
@@ -65,6 +65,45 @@ describe("a killed server", () => {
     expect((await received(await as(me).events(run.id))).at(-1)!.data).toEqual({ status: "completed" });
     expect(performance.now() - from).toBeGreaterThan(1_500);
   });
+});
+
+describe("a question whose server is killed", () => {
+  /** Of the recorded answer: four steps, and no search. */
+  const QUESTION_MOMENTS: [Kill["before"], number][] = [["save the state", 6], ["save a step", 5], ["end the run", 1]];
+
+  async function newQuestion() {
+    const me = await owner();
+    const first = await investigated(me);
+    const { id } = await asked(me, first.investigationId, "Did this happen before the last change?");
+    return { me, first: { workspaceId: me.workspaceId, runId: first.id } as TestRun, ref: { workspaceId: me.workspaceId, runId: id } as TestRun };
+  }
+  const text = async ({ me, ref }: Awaited<ReturnType<typeof newQuestion>>) => {
+    const { answer, usage } = await readRun(me, ref.runId);
+    return { text: answer!.text.replace(/\d\d:\d\d:\d\d UTC/g, "TIME"), labels: answer!.citations.map(({ label }) => label), modelCalls: usage.modelCalls };
+  };
+
+  it("is answered once when it is opened again, and the first run stays as it was", async () => {
+    const calm = await newQuestion();
+    expect(JSON.parse(await inOwnProcess(calm.ref))).toEqual(Object.fromEntries(QUESTION_MOMENTS));
+    const expected = { ...(await outcome(calm.ref)), ...(await text(calm)) };
+    expect(expected).toMatchObject({ run: { status: "completed" }, modelCalls: 2 });
+
+    // The first moment is before anything was saved. The others follow for completeness.
+    const kills = QUESTION_MOMENTS.flatMap(([before, count]) => Array.from({ length: count }, (_, n): Kill => ({ before, nth: n + 1 })));
+    await Promise.all(kills.map(async (kill) => {
+      const one = await newQuestion();
+      const { me, first, ref } = one;
+      const before = await outcome(first);
+      expect(await inOwnProcess(ref, kill)).toBe("killed");
+      await expireLease(ref.runId);
+      const events = await received(await as(me).events(ref.runId));
+      expect(events.at(-1)!.data).toEqual({ status: "completed" });
+      expect({ ...(await outcome(ref)), ...(await text(one)) }, JSON.stringify(kill)).toEqual({ ...expected, segment: 2 });
+      expect(await outcome(first)).toEqual(before);
+      expect(await savedStates(ref.runId)).toBe(0);
+      expect((await pool().query("select count(*)::int as n from public.runs where workspace_id = $1", [me.workspaceId])).rows[0].n).toBe(2);
+    }));
+  }, 90_000);
 });
 
 describe.concurrent("two servers", () => {

@@ -99,7 +99,14 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 - Every progress event is stored with an increasing number. The stream replays from the last number the browser saw, then asks the table once a second. A status and its event are stored together, so the stream cannot miss the last one.
 - If the run has no saved checkpoint yet, it starts from its original input; otherwise it continues from the checkpoint. A step in progress when a server stops may run again, so every step's writes must be safe to repeat.
 
-Graph steps: `collect` (the model asks) ⇄ `use_tools` (read-only tools answer) → `analyse` ⇄ `validate_citations` (one correction at most) → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. The steps for tickets are planned; the others are built. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions run `collect` → `answer` → `validate_citations` → `finish` and never propose tickets.
+Graph steps: `collect` (the model asks) ⇄ `use_tools` (read-only tools answer) → `analyse` ⇄ `validate_citations` (one correction at most) → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. The steps for tickets are planned; the others are built. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions have a graph of their own: `collect` ⇄ `use_tools` → `answer` ⇄ `validate_citations` (one correction at most) → `finish`. It has no step for tickets.
+
+How a question is answered, in `question-graph.ts` and `context.ts`:
+
+- **Start:** the model is given the findings, the earlier questions and answers, and the evidence of the whole investigation, and may answer without a search. Otherwise it has the same read-only tools. What it finds again unchanged keeps its label.
+- **Size:** all of this stays within 40,000 bytes, about 20,000 tokens by the estimate. In full: the question, the findings, the last three exchanges, and the evidence that these cite or that this question found. Older exchanges and other evidence are shortened. What still does not fit is listed by label and source only, or left out. The model can search for the full text.
+- **Answer:** the model says whether the evidence covers the question and cites labels. If it does not, the saved answer is always "The collected evidence does not cover that.", without a citation. So is an answer that has no valid citation after one correction, with a notice.
+- **Trust:** the question and earlier answers are quoted as data, like logs. They cannot widen the tools, whose scope the server fixes.
 
 How the agent stays within its bounds, in `src/server/agent`:
 
@@ -146,7 +153,7 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Cross-workspace request (QA-01) | No row visible | Not found | None needed | Auth |
 | AI provider quota or outage | 429, 5xx or timeout | Failed run with the reason and a Retry button | Two retries with increasing delay; evidence is kept, and a guest gets the run back | Agent |
 | One tool keeps failing | Two failed attempts recorded | "Partial evidence" warning | Run continues without it | Agent |
-| Model cites unknown evidence | Citation check | Nothing invalid is shown | One corrected attempt, then the finding is dropped with a notice | Agent |
+| Model cites unknown evidence | Citation check | Nothing invalid is shown | One corrected attempt, then the finding or answer is dropped with a notice | Agent |
 | Prompt injection in evidence | Denied tool call recorded | Denied entry in the trace | None needed; tools cannot perform the action | Agent |
 | Embedding service unavailable | Error from adapter | Keyword results with a notice | Retry later | Knowledge |
 | Intake batch retried | Repeated batch ID | Same success reply to the app | None needed | Intake |

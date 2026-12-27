@@ -68,13 +68,16 @@ describe("what the investigation panel starts from", () => {
     const guest = await enter();
     expect(await load(guest, await failure(guest))).toEqual({
       run: null, blocked: null, runsLeft: 3, demo: true, exampleId: await exampleOf(guest),
+      questions: { ready: false, asked: [], older: 0, blocked: null },
     });
   });
 
   it("holds the finished run without the text of its evidence", async () => {
     const guest = await enter();
-    const { run, blocked } = await load(guest, await exampleOf(guest));
+    const { run, blocked, questions } = await load(guest, await exampleOf(guest));
     expect(blocked).toBe("state_conflict");
+    // A question about a closed incident is possible.
+    expect(questions).toEqual({ ready: true, asked: [], older: 0, blocked: null });
     expect(run!.events.at(-1)).toMatchObject({ type: "run_status", data: { status: "completed" } });
     expect(run!.result).toMatchObject({ status: "completed", findings: [{ position: 1 }] });
     for (const item of run!.result!.evidence) expect(Object.keys(item).sort()).toEqual(["id", "kind", "label", "locator", "occurredAt"]);
@@ -83,7 +86,12 @@ describe("what the investigation panel starts from", () => {
   it("says why a guest cannot start, in the order in which the start is refused", async () => {
     const guest = await enter();
     const incidentId = await failure(guest);
-    const blocked = async () => (await load(guest, incidentId)).blocked;
+    const blocked = async () => {
+      const page = await load(guest, incidentId);
+      // The same reasons, in the same order.
+      expect(page.questions.blocked).toBe(page.blocked);
+      return page.blocked;
+    };
     await pool().query("update public.workspaces set runs_used = 3 where id = $1", [guest.workspaceId]);
     expect(await blocked()).toBe("run_limit_reached");
     vi.stubEnv("GUEST_RUNS_ENABLED", "off");
@@ -96,6 +104,6 @@ describe("what the investigation panel starts from", () => {
     await pool().query("update public.projects set ai_allowed = true where workspace_id = $1", [guest.workspaceId]);
     expect(await blocked()).toBeNull();
     await pool().query("update public.incidents set status = 'closed', closed_at = now() where id = $1", [incidentId]);
-    expect(await blocked()).toBe("state_conflict");
+    expect(await load(guest, incidentId)).toMatchObject({ blocked: "state_conflict", questions: { blocked: null } });
   });
 });

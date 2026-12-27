@@ -1,11 +1,11 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatError, type ChatFailure } from "@/server/ai/chat";
 import { recordedChat } from "@/server/ai/recorded-chat";
 import { pool } from "@/server/db/privileged";
 import { advanceRun } from "@/server/runs/execute";
 import { scripted } from "../agent/helpers";
 import { removeCreatedGuests, type Guest } from "../access/helpers";
-import { as, borrowDailyCount, failure, guest, owner, received, runsToday, setRunsToday, started, stored } from "./helpers";
+import { as, asked, borrowDailyCount, failure, guest, investigated, owner, received, runsToday, setRunsToday, started, stored } from "./helpers";
 
 vi.mock("next/headers", async () => (await import("./helpers")).headersMock());
 vi.mock("next/server", async (original) => (await import("./helpers")).serverMock(original as () => Promise<object>));
@@ -137,6 +137,74 @@ it.each<[ChatFailure, number]>([
   expect(await left(me)).toBe(expected);
   // The day's count stays, so a failing provider cannot be called without end.
   expect(await runsToday()).toBe(1);
+});
+
+describe("a question", () => {
+  const ask = (member: Guest, investigationId: string) => as(member).ask(investigationId, "When did the errors start?");
+
+  it("of a guest without a run left, or with live runs off, is refused and calls no AI", async () => {
+    const me = await guest();
+    const { investigationId } = await investigated(me);
+    await used(me, 3);
+    const chat = vi.spyOn(recordedChat, "ask");
+    const google = vi.spyOn(globalThis, "fetch");
+    const before = { ...(await traces(me)), today: await runsToday() };
+    const none = await ask(me, investigationId);
+    expect(none.status).toBe(429);
+    expect(await none.json()).toMatchObject({ code: "run_limit_reached" });
+    await used(me, 1);
+    for (const value of ["off", undefined]) {
+      vi.stubEnv("GUEST_RUNS_ENABLED", value);
+      const off = await ask(me, investigationId);
+      expect(off.status).toBe(403);
+      expect(await off.json()).toMatchObject({ code: "guest_runs_disabled" });
+    }
+    vi.stubEnv("GUEST_RUNS_ENABLED", "on");
+    await setRunsToday(30);
+    const late = await ask(me, investigationId);
+    expect(late.status).toBe(429);
+    expect(await late.json()).toMatchObject({ code: "daily_limit_reached" });
+    expect(Number(late.headers.get("retry-after"))).toBeGreaterThan(0);
+    await setRunsToday(before.today);
+    await used(me, 3);
+    expect({ ...(await traces(me)), today: await runsToday() }).toEqual(before);
+    expect(chat).not.toHaveBeenCalled();
+    // The session check goes to Supabase, and nothing goes to Google.
+    expect(google.mock.calls.map(([input]) => String(input instanceof Request ? input.url : input)).filter((url) => !url.includes("/auth/v1/"))).toEqual([]);
+  });
+
+  it("uses one run, together with investigations, also when requests arrive together", async () => {
+    const me = await guest();
+    const first = await investigated(me);
+    expect(await left(me)).toBe(2);
+    expect(await asked(me, first.investigationId, "Why?")).toMatchObject({ runsLeft: 1 });
+    expect(await runsToday()).toBe(2);
+    // Refused, so not counted.
+    expect((await ask(me, first.investigationId)).status).toBe(409);
+    expect((await as(me).ask(first.investigationId, "")).status).toBe(422);
+    expect(await left(me)).toBe(1);
+    // One run left, and two ways to use it.
+    const other = await failure(me, SERVICES[1]);
+    await pool().query("update public.runs set status = 'completed', finished_at = now() where workspace_id = $1", [me.workspaceId]);
+    const replies = await Promise.all([ask(me, first.investigationId), as(me).start(other)]);
+    expect(replies.map((reply) => reply.status).sort()).toEqual([202, 429]);
+    expect(await left(me)).toBe(0);
+    expect(await runsToday()).toBe(3);
+  });
+
+  it("that fails because of the provider is given back once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const me = await guest();
+    const { investigationId } = await investigated(me);
+    const { id } = await asked(me, investigationId, "Why?");
+    const { model } = scripted(() => new ChatError("overloaded"));
+    const again = () => advanceRun({ workspaceId: me.workspaceId, runId: id }, { model, timing: { attemptMs: 1_000, pausesMs: [1, 1] } });
+    await Promise.all([again(), again()]);
+    await again();
+    expect((await stored(id)).failure).toBe("provider_overloaded");
+    expect(await left(me)).toBe(2);
+    expect(await runsToday()).toBe(2);
+  });
 });
 
 it("does not give back a cancelled or completed run", async () => {

@@ -1,8 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Page } from "@playwright/test";
 import pg from "pg";
 import { readLocalSettings } from "../../scripts/dev.mjs";
+import { expectUsable } from "../smoke/usable";
 
 const newAddress = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 
@@ -104,12 +104,6 @@ async function heldRun(db: pg.Pool, incidentId: string) {
       await say("run_status", { status, ...(failure && { failure }) });
     },
   };
-}
-
-async function expectUsable(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 }
 
 const panel = (page: Page) => page.getByRole("region", { name: /^Investigation/ });

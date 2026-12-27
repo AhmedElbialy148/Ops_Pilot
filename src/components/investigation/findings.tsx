@@ -44,7 +44,7 @@ export function Findings({ findings, evidence }: Pick<RunResult, "findings" | "e
   );
 }
 
-function Citations({ name, items, onOpen }: { name: string; items: RunResult["evidence"]; onOpen: (id: string) => void }) {
+export function Citations({ name, items, onOpen }: { name: string; items: RunResult["evidence"]; onOpen: (id: string) => void }) {
   return (
     <div>
       <h5>{name}</h5>

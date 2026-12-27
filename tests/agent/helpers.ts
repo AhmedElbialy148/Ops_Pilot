@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { ChatModel, ChatReply, ChatRequest } from "@/server/ai/chat";
+import type { Answer } from "@/server/agent/answer";
 import type { AgentEvent, Emit } from "@/server/agent/events";
 import { writeAlone, type Call, type Evidence, type NewEvidence, type PlacedFinding, type Progress, type Store } from "@/server/agent/store";
 import { pool } from "@/server/db/privileged";
@@ -32,6 +33,9 @@ export const searches = (...calls: Asked[]) =>
 export const done = () => new AIMessage("done");
 export const conclude = (...findings: object[]) => new AIMessage(JSON.stringify({ findings }));
 
+export const answer = (text: string, ...citations: string[]) => new AIMessage(JSON.stringify({ citations, covered: true, answer: text }));
+export const notCovered = () => new AIMessage(JSON.stringify({ citations: [], covered: false, answer: "Nothing was found." }));
+
 export const everything = () => searches(
   { name: "search_logs", args: {} }, { name: "list_changes", args: {} }, { name: "search_runbooks", args: { query: "timeout acquiring a client" } });
 
@@ -54,6 +58,7 @@ export function memoryStore() {
   const calls: Call[] = [];
   const evidence: Evidence[] = [];
   const findings: PlacedFinding[] = [];
+  const answers: Answer[] = [];
   const progress: Progress[] = [];
   const store: Store = {
     attempts: async (callKey) => calls.filter((call) => call.callKey === callKey),
@@ -68,9 +73,10 @@ export function memoryStore() {
       findings.push(...all);
       return all.map(() => randomUUID());
     },
+    saveAnswer: async (text, labels) => void answers.push({ text, labels }),
     saveProgress: async (one) => void progress.push(one),
   };
-  return { store, calls, evidence, findings, progress };
+  return { store, calls, evidence, findings, answers, progress };
 }
 
 const workspaces: string[] = [];

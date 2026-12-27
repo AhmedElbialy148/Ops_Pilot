@@ -19,7 +19,8 @@ export function RunList({ items }: { items: RunItem[] }) {
           <span className={styles.incident}>
             {/* Not prefetched: a full page of rows would send 50 requests. */}
             <Link className={shared.title} href={`/investigations/${run.id}`} prefetch={false}>{run.incident.title}</Link>
-            <span className={shared.muted}>Incident #{run.incident.number}</span>
+            <span className={shared.muted}>Incident #{run.incident.number}{run.question !== null && " · Question"}</span>
+            {run.question !== null && <span className={styles.question}>{run.question}</span>}
           </span>
           <span className={styles.numbers}>
             <span>{run.startedAt ? <Time at={run.startedAt} /> : "Not started"}</span>

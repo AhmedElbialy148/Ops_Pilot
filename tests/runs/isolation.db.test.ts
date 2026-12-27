@@ -23,7 +23,8 @@ it("shows another workspace's run and incident as if they did not exist, and cha
   for (const [id, incidentId] of [[run.id, run.incidentId], [randomUUID(), randomUUID()], ["not-an-id", "not-an-id"], ["' or 1=1 --", "' or 1=1 --"]] as const) {
     for (const [name, reply, detail] of [
       ["read", await act.read(id), "Investigation not found."], ["events", await act.events(id), "Investigation not found."],
-      ["cancel", await act.cancel(id), "Investigation not found."], ["start", await act.start(incidentId), "Incident not found."],
+      ["cancel", await act.cancel(id), "Investigation not found."],
+      ["ask", await act.ask(id === run.id ? run.investigationId : id, "Why?"), "Investigation not found."], ["start", await act.start(incidentId), "Incident not found."],
     ] as const) {
       expect(reply.status, `${name} ${id}`).toBe(404);
       expect(reply.headers.get("content-type")).toBe("application/problem+json");
@@ -40,7 +41,8 @@ it("shows another workspace's run and incident as if they did not exist, and cha
 it("refuses someone who is not signed in", async () => {
   const run = await started(await owner());
   const nobody = as({ browser: new (await import("../access/helpers")).Browser() } as Guest);
-  for (const reply of [await nobody.read(run.id), await nobody.events(run.id), await nobody.cancel(run.id), await nobody.start(run.incidentId)]) {
+  for (const reply of [await nobody.read(run.id), await nobody.events(run.id), await nobody.cancel(run.id), await nobody.start(run.incidentId),
+    await nobody.ask(run.investigationId, "Why?")]) {
     expect(reply.status).toBe(401);
   }
   expect((await stored(run.id)).status).toBe("queued");

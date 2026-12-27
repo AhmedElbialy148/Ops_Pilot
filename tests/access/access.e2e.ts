@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { randomInt, randomUUID } from "node:crypto";
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Browser, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { readLocalSettings } from "../../scripts/dev.mjs";
+import { expectUsable } from "../smoke/usable";
 
 const PASSWORD = "correct horse battery";
 const NO_ACCESS = /This account has no access/;
@@ -113,12 +113,6 @@ async function tokensOf(page: Page): Promise<Tokens> {
 
 const membershipsOf = async (stack: Stack, userId: string) =>
   (await stack.db.query("select workspace_id, role from public.memberships where user_id = $1", [userId])).rows;
-
-async function expectUsable(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-}
 
 test("a visitor enters the demo by keyboard and sees when it ends", async ({ page }) => {
   await page.goto("/");

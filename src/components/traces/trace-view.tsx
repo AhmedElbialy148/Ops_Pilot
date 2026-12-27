@@ -12,16 +12,17 @@ import { describeDuration, describeStep, formatCount, formatDuration, isFinished
 // Text here comes from models and monitored apps and may be hostile. It is only ever shown as text.
 
 export function TraceView({ trace }: { trace: Trace }) {
-  const { id, status, incident, entries } = trace;
+  const { id, status, incident, question, entries } = trace;
   const finished = isFinished(trace);
   return (
     <div className={shared.page}>
       <header className={shared.stack}>
         <p className={shared.muted}><Link href="/investigations">Investigations</Link> / Incident #{incident.number}</p>
-        <h1>How this investigation worked</h1>
+        <h1>{question === null ? "How this investigation worked" : "How this question was answered"}</h1>
         <p className={shared.outside}>
           <Link href={`/incidents/${incident.id}`}>Incident #{incident.number}: {incident.title}</Link>
         </p>
+        {question !== null && <p className={`${shared.outside} ${styles.asked}`}><strong>Question:</strong> {question}</p>}
       </header>
 
       <div className={shared.columns}>
