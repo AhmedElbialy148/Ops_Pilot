@@ -1,0 +1,918 @@
+{
+ "recordedOn": "2026-12-27",
+ "incident": {
+  "service": "checkout-service",
+  "severity": "critical",
+  "errorThreshold": 10,
+  "windowMinutes": 5,
+  "opened": {
+   "fatal": 2,
+   "errors": 11
+  }
+ },
+ "logs": [
+  {
+   "at": -1710013,
+   "level": "info",
+   "service": "checkout-service",
+   "message": "Started version 7.5.0",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -1702013,
+   "level": "info",
+   "service": "checkout-service",
+   "message": "Started version 7.5.0",
+   "attributes": {
+    "instance": "checkout-2"
+   }
+  },
+  {
+   "at": -1500013,
+   "level": "info",
+   "service": "checkout-service",
+   "message": "memory: heap=148MB limit=512MB entries=9120",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -1080013,
+   "level": "info",
+   "service": "checkout-service",
+   "message": "memory: heap=263MB limit=512MB entries=31480",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -660013,
+   "level": "info",
+   "service": "checkout-service",
+   "message": "memory: heap=377MB limit=512MB entries=53900",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -420013,
+   "level": "info",
+   "service": "storefront",
+   "message": "Traffic: 312 baskets a minute, 305 at this time yesterday",
+   "attributes": {}
+  },
+  {
+   "at": -288013,
+   "level": "warn",
+   "service": "checkout-service",
+   "message": "Garbage collection paused requests for 1840ms",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -262013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "POST /checkout failed for ord_8804: no answer within 5000ms",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -241013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "POST /checkout failed for ord_8807: no answer within 5000ms",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -230013,
+   "level": "info",
+   "service": "checkout-service",
+   "message": "memory: heap=489MB limit=512MB entries=75210",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -214013,
+   "level": "info",
+   "service": "payment-service",
+   "message": "Payment pay_69981 captured in 205ms",
+   "attributes": {}
+  },
+  {
+   "at": -205013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "Could not price basket bsk_3312: allocation failed",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -186013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "POST /checkout failed for ord_8811: allocation failed",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -171013,
+   "level": "warn",
+   "service": "storefront",
+   "message": "Checkout page shown again to 26 shoppers",
+   "attributes": {}
+  },
+  {
+   "at": -158013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "Health check /ready failed: no answer within 2000ms",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -143013,
+   "level": "fatal",
+   "service": "checkout-service",
+   "message": "Container checkout-1 ended with exit code 137, starting it again",
+   "attributes": {}
+  },
+  {
+   "at": -131013,
+   "level": "info",
+   "service": "checkout-service",
+   "message": "memory: heap=61MB limit=512MB entries=0",
+   "attributes": {
+    "instance": "checkout-1"
+   }
+  },
+  {
+   "at": -112013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "POST /checkout failed for ord_8816: allocation failed",
+   "attributes": {
+    "instance": "checkout-2"
+   }
+  },
+  {
+   "at": -94013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "Could not price basket bsk_3329: allocation failed",
+   "attributes": {
+    "instance": "checkout-2"
+   }
+  },
+  {
+   "at": -77013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "POST /checkout failed for ord_8820: no answer within 5000ms",
+   "attributes": {
+    "instance": "checkout-2"
+   }
+  },
+  {
+   "at": -59013,
+   "level": "info",
+   "service": "payment-database",
+   "message": "checkpoint complete: wrote 198 buffers, 1.1 s",
+   "attributes": {}
+  },
+  {
+   "at": -41013,
+   "level": "error",
+   "service": "checkout-service",
+   "message": "Health check /ready failed: no answer within 2000ms",
+   "attributes": {
+    "instance": "checkout-2"
+   }
+  },
+  {
+   "at": -18013,
+   "level": "fatal",
+   "service": "checkout-service",
+   "message": "Container checkout-2 ended with exit code 137, starting it again",
+   "attributes": {}
+  }
+ ],
+ "changes": [
+  {
+   "at": -24600013,
+   "service": "payment-service",
+   "kind": "deploy",
+   "reference": "payment-service 3.13.0",
+   "summary": "Send receipts in the shopper's language"
+  },
+  {
+   "at": -5700013,
+   "service": "storefront",
+   "kind": "config",
+   "reference": "cfg-8790",
+   "summary": "Show the delivery date on the product page"
+  },
+  {
+   "at": -1740013,
+   "service": "checkout-service",
+   "kind": "deploy",
+   "reference": "checkout-service 7.5.0",
+   "summary": "Keep the price of every basket in memory, so that the total shows faster"
+  }
+ ],
+ "run": {
+  "createdAt": 6,
+  "startedAt": 12,
+  "finishedAt": 14254,
+  "partial": false,
+  "notices": [],
+  "failure": null,
+  "modelCalls": 4,
+  "inputTokens": 11078,
+  "outputTokens": 316,
+  "callsWithoutUsage": 0
+ },
+ "events": [
+  {
+   "at": 14,
+   "key": "run_status:running",
+   "type": "run_status",
+   "data": {
+    "status": "running"
+   }
+  },
+  {
+   "at": 59,
+   "key": "step:1:started",
+   "type": "step_started",
+   "data": {
+    "step": "collect"
+   }
+  },
+  {
+   "at": 801,
+   "key": "step:1:finished",
+   "type": "step_finished",
+   "data": {
+    "step": "collect",
+    "summary": "Asked for 3 searches."
+   }
+  },
+  {
+   "at": 836,
+   "key": "step:2:started",
+   "type": "step_started",
+   "data": {
+    "step": "use_tools"
+   }
+  },
+  {
+   "at": 847,
+   "key": "tool:1.1:1:started",
+   "type": "tool_started",
+   "data": {
+    "tool": "search_logs",
+    "attempt": 1
+   }
+  },
+  {
+   "at": 889,
+   "key": "tool:1.1:1:finished",
+   "type": "tool_finished",
+   "data": {
+    "tool": "search_logs",
+    "status": "ok",
+    "attempt": 1,
+    "summary": "23 logs.",
+    "durationMs": 10
+   },
+   "evidence": [
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6",
+    "L7",
+    "L8",
+    "L9",
+    "L10",
+    "L11",
+    "L12",
+    "L13",
+    "L14",
+    "L15",
+    "L16",
+    "L17",
+    "L18",
+    "L19",
+    "L20",
+    "L21",
+    "L22",
+    "L23"
+   ]
+  },
+  {
+   "at": 897,
+   "key": "tool:1.2:1:started",
+   "type": "tool_started",
+   "data": {
+    "tool": "list_changes",
+    "attempt": 1
+   }
+  },
+  {
+   "at": 912,
+   "key": "tool:1.2:1:finished",
+   "type": "tool_finished",
+   "data": {
+    "tool": "list_changes",
+    "status": "ok",
+    "attempt": 1,
+    "summary": "3 changes.",
+    "durationMs": 1
+   },
+   "evidence": [
+    "C1",
+    "C2",
+    "C3"
+   ]
+  },
+  {
+   "at": 921,
+   "key": "tool:1.3:1:started",
+   "type": "tool_started",
+   "data": {
+    "tool": "find_earlier_incidents",
+    "attempt": 1
+   }
+  },
+  {
+   "at": 932,
+   "key": "tool:1.3:1:finished",
+   "type": "tool_finished",
+   "data": {
+    "tool": "find_earlier_incidents",
+    "status": "ok",
+    "attempt": 1,
+    "summary": "No matching earlier incidents.",
+    "durationMs": 2
+   },
+   "evidence": []
+  },
+  {
+   "at": 936,
+   "key": "step:2:finished",
+   "type": "step_finished",
+   "data": {
+    "step": "use_tools",
+    "summary": "Found 26 items."
+   }
+  },
+  {
+   "at": 958,
+   "key": "step:3:started",
+   "type": "step_started",
+   "data": {
+    "step": "collect"
+   }
+  },
+  {
+   "at": 4226,
+   "key": "step:3:finished",
+   "type": "step_finished",
+   "data": {
+    "step": "collect",
+    "summary": "Asked for 2 searches."
+   }
+  },
+  {
+   "at": 4255,
+   "key": "step:4:started",
+   "type": "step_started",
+   "data": {
+    "step": "use_tools"
+   }
+  },
+  {
+   "at": 4265,
+   "key": "tool:2.1:1:started",
+   "type": "tool_started",
+   "data": {
+    "tool": "search_runbooks",
+    "attempt": 1
+   }
+  },
+  {
+   "at": 4616,
+   "key": "tool:2.1:1:finished",
+   "type": "tool_finished",
+   "data": {
+    "tool": "search_runbooks",
+    "status": "ok",
+    "attempt": 1,
+    "summary": "4 passages.",
+    "durationMs": 334
+   },
+   "evidence": [
+    "R1",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  {
+   "at": 4624,
+   "key": "tool:2.2:1:started",
+   "type": "tool_started",
+   "data": {
+    "tool": "search_runbooks",
+    "attempt": 1
+   }
+  },
+  {
+   "at": 4998,
+   "key": "tool:2.2:1:finished",
+   "type": "tool_finished",
+   "data": {
+    "tool": "search_runbooks",
+    "status": "ok",
+    "attempt": 1,
+    "summary": "4 passages.",
+    "durationMs": 325
+   },
+   "evidence": [
+    "R5",
+    "R6",
+    "R7",
+    "R8"
+   ]
+  },
+  {
+   "at": 5008,
+   "key": "step:4:finished",
+   "type": "step_finished",
+   "data": {
+    "step": "use_tools",
+    "summary": "Found 8 items."
+   }
+  },
+  {
+   "at": 5077,
+   "key": "step:5:started",
+   "type": "step_started",
+   "data": {
+    "step": "collect"
+   }
+  },
+  {
+   "at": 9516,
+   "key": "step:5:finished",
+   "type": "step_finished",
+   "data": {
+    "step": "collect",
+    "summary": "Has enough evidence."
+   }
+  },
+  {
+   "at": 9553,
+   "key": "step:6:started",
+   "type": "step_started",
+   "data": {
+    "step": "analyse"
+   }
+  },
+  {
+   "at": 14158,
+   "key": "step:6:finished",
+   "type": "step_finished",
+   "data": {
+    "step": "analyse",
+    "summary": "Drew conclusions from the evidence."
+   }
+  },
+  {
+   "at": 14184,
+   "key": "step:7:started",
+   "type": "step_started",
+   "data": {
+    "step": "validate_citations"
+   }
+  },
+  {
+   "at": 14205,
+   "key": "finding:1",
+   "type": "finding",
+   "data": {
+    "title": "Memory leak caused by keeping basket prices in memory",
+    "component": "checkout-service",
+    "qualifier": "well_supported",
+    "causeCategory": "code_defect"
+   }
+  },
+  {
+   "at": 14209,
+   "key": "step:7:finished",
+   "type": "step_finished",
+   "data": {
+    "step": "validate_citations",
+    "summary": "Saved 1 finding."
+   }
+  },
+  {
+   "at": 14231,
+   "key": "step:8:started",
+   "type": "step_started",
+   "data": {
+    "step": "finish"
+   }
+  },
+  {
+   "at": 14238,
+   "key": "step:8:finished",
+   "type": "step_finished",
+   "data": {
+    "step": "finish",
+    "summary": "Finished."
+   }
+  },
+  {
+   "at": 14254,
+   "key": "run_status:completed",
+   "type": "run_status",
+   "data": {
+    "status": "completed"
+   }
+  }
+ ],
+ "toolCalls": [
+  {
+   "at": 882,
+   "callKey": "1.1",
+   "attempt": 1,
+   "tool": "search_logs",
+   "arguments": {},
+   "status": "ok",
+   "summary": "23 logs.",
+   "durationMs": 10,
+   "evidence": [
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6",
+    "L7",
+    "L8",
+    "L9",
+    "L10",
+    "L11",
+    "L12",
+    "L13",
+    "L14",
+    "L15",
+    "L16",
+    "L17",
+    "L18",
+    "L19",
+    "L20",
+    "L21",
+    "L22",
+    "L23"
+   ]
+  },
+  {
+   "at": 907,
+   "callKey": "1.2",
+   "attempt": 1,
+   "tool": "list_changes",
+   "arguments": {},
+   "status": "ok",
+   "summary": "3 changes.",
+   "durationMs": 1,
+   "evidence": [
+    "C1",
+    "C2",
+    "C3"
+   ]
+  },
+  {
+   "at": 927,
+   "callKey": "1.3",
+   "attempt": 1,
+   "tool": "find_earlier_incidents",
+   "arguments": {},
+   "status": "ok",
+   "summary": "No matching earlier incidents.",
+   "durationMs": 2,
+   "evidence": []
+  },
+  {
+   "at": 4610,
+   "callKey": "2.1",
+   "attempt": 1,
+   "tool": "search_runbooks",
+   "arguments": {
+    "query": "allocation failed"
+   },
+   "status": "ok",
+   "summary": "4 passages.",
+   "durationMs": 334,
+   "evidence": [
+    "R1",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  {
+   "at": 4978,
+   "callKey": "2.2",
+   "attempt": 1,
+   "tool": "search_runbooks",
+   "arguments": {
+    "query": "exit code 137"
+   },
+   "status": "ok",
+   "summary": "4 passages.",
+   "durationMs": 325,
+   "evidence": [
+    "R5",
+    "R6",
+    "R7",
+    "R8"
+   ]
+  }
+ ],
+ "evidence": [
+  {
+   "at": -24600013,
+   "label": "C1",
+   "kind": "change",
+   "locator": "payment-service / deploy / payment-service 3.13.0",
+   "snapshot": "Send receipts in the shopper's language"
+  },
+  {
+   "at": -5700013,
+   "label": "C2",
+   "kind": "change",
+   "locator": "storefront / config / cfg-8790",
+   "snapshot": "Show the delivery date on the product page"
+  },
+  {
+   "at": -1740013,
+   "label": "C3",
+   "kind": "change",
+   "locator": "checkout-service / deploy / checkout-service 7.5.0",
+   "snapshot": "Keep the price of every basket in memory, so that the total shows faster"
+  },
+  {
+   "at": -1710013,
+   "label": "L1",
+   "kind": "log",
+   "locator": "checkout-service / info",
+   "snapshot": "Started version 7.5.0 {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -1702013,
+   "label": "L2",
+   "kind": "log",
+   "locator": "checkout-service / info",
+   "snapshot": "Started version 7.5.0 {\"instance\":\"checkout-2\"}"
+  },
+  {
+   "at": -1500013,
+   "label": "L3",
+   "kind": "log",
+   "locator": "checkout-service / info",
+   "snapshot": "memory: heap=148MB limit=512MB entries=9120 {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -1080013,
+   "label": "L4",
+   "kind": "log",
+   "locator": "checkout-service / info",
+   "snapshot": "memory: heap=263MB limit=512MB entries=31480 {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -660013,
+   "label": "L5",
+   "kind": "log",
+   "locator": "checkout-service / info",
+   "snapshot": "memory: heap=377MB limit=512MB entries=53900 {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -420013,
+   "label": "L6",
+   "kind": "log",
+   "locator": "storefront / info",
+   "snapshot": "Traffic: 312 baskets a minute, 305 at this time yesterday"
+  },
+  {
+   "at": -288013,
+   "label": "L7",
+   "kind": "log",
+   "locator": "checkout-service / warn",
+   "snapshot": "Garbage collection paused requests for 1840ms {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -262013,
+   "label": "L8",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "POST /checkout failed for ord_8804: no answer within 5000ms {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -241013,
+   "label": "L9",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "POST /checkout failed for ord_8807: no answer within 5000ms {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -230013,
+   "label": "L10",
+   "kind": "log",
+   "locator": "checkout-service / info",
+   "snapshot": "memory: heap=489MB limit=512MB entries=75210 {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -214013,
+   "label": "L11",
+   "kind": "log",
+   "locator": "payment-service / info",
+   "snapshot": "Payment pay_69981 captured in 205ms"
+  },
+  {
+   "at": -205013,
+   "label": "L12",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "Could not price basket bsk_3312: allocation failed {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -186013,
+   "label": "L13",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "POST /checkout failed for ord_8811: allocation failed {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -171013,
+   "label": "L14",
+   "kind": "log",
+   "locator": "storefront / warn",
+   "snapshot": "Checkout page shown again to 26 shoppers"
+  },
+  {
+   "at": -158013,
+   "label": "L15",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "Health check /ready failed: no answer within 2000ms {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -143013,
+   "label": "L16",
+   "kind": "log",
+   "locator": "checkout-service / fatal",
+   "snapshot": "Container checkout-1 ended with exit code 137, starting it again"
+  },
+  {
+   "at": -131013,
+   "label": "L17",
+   "kind": "log",
+   "locator": "checkout-service / info",
+   "snapshot": "memory: heap=61MB limit=512MB entries=0 {\"instance\":\"checkout-1\"}"
+  },
+  {
+   "at": -112013,
+   "label": "L18",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "POST /checkout failed for ord_8816: allocation failed {\"instance\":\"checkout-2\"}"
+  },
+  {
+   "at": -94013,
+   "label": "L19",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "Could not price basket bsk_3329: allocation failed {\"instance\":\"checkout-2\"}"
+  },
+  {
+   "at": -77013,
+   "label": "L20",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "POST /checkout failed for ord_8820: no answer within 5000ms {\"instance\":\"checkout-2\"}"
+  },
+  {
+   "at": -59013,
+   "label": "L21",
+   "kind": "log",
+   "locator": "payment-database / info",
+   "snapshot": "checkpoint complete: wrote 198 buffers, 1.1 s"
+  },
+  {
+   "at": -41013,
+   "label": "L22",
+   "kind": "log",
+   "locator": "checkout-service / error",
+   "snapshot": "Health check /ready failed: no answer within 2000ms {\"instance\":\"checkout-2\"}"
+  },
+  {
+   "at": -18013,
+   "label": "L23",
+   "kind": "log",
+   "locator": "checkout-service / fatal",
+   "snapshot": "Container checkout-2 ended with exit code 137, starting it again"
+  },
+  {
+   "at": null,
+   "label": "R1",
+   "kind": "passage",
+   "locator": "Background jobs that fail or fall behind / Falling behind or failing?",
+   "snapshot": "- The queue grows and jobs succeed: there are too few workers, or each job became slower.\n- The queue grows and jobs fail: the same jobs are repeated and take the place of new ones.\n- The queue is empty and nothing happens: the producer stopped, or it writes to another queue."
+  },
+  {
+   "at": null,
+   "label": "R2",
+   "kind": "passage",
+   "locator": "Failed TLS connections / Prevent a repeat",
+   "snapshot": "Renew automatically, and alert three weeks before an end date. Let the alert read the certificate from outside, over the network. A renewed file on disk does not help if the server never loaded it."
+  },
+  {
+   "at": null,
+   "label": "R3",
+   "kind": "passage",
+   "locator": "Failed TLS connections / Possible reasons",
+   "snapshot": "- The other side presents a certificate that is out of date, or meant for another name.\n- An intermediate certificate is missing. Browsers often hide this, servers do not: `UNABLE_TO_VERIFY_LEAF_SIGNATURE`.\n- The issuer is not in this machine's trust store: `SELF_SIGNED_CERT_IN_CHAIN`.\n- One side requires a newer protocol version than the other supports.\n- A clock is wrong, so valid dates look invalid.\n\nAn alert number in the message says which side refused and why. The TLS specification lists them."
+  },
+  {
+   "at": null,
+   "label": "R4",
+   "kind": "passage",
+   "locator": "File storage that is slow or full / Summary",
+   "snapshot": "Use this when reading or writing files takes far longer than usual, or fails. Services that handle uploads, pictures or exports suffer first."
+  },
+  {
+   "at": null,
+   "label": "R5",
+   "kind": "passage",
+   "locator": "Containers that keep restarting / Read the reason",
+   "snapshot": "`kubectl describe pod` shows how the last run ended.\n\n- `OOMKilled`, or exit code 137: it used more memory than its limit.\n- Exit code 1 within seconds: the program refused to start. Read the first lines of its log with `--previous`.\n- A failed liveness check: the program runs but answers too late.\n\n`CrashLoopBackOff` is not a reason. It only says that the next start is delayed."
+  },
+  {
+   "at": null,
+   "label": "R6",
+   "kind": "passage",
+   "locator": "Background jobs that fail or fall behind / When jobs fail",
+   "snapshot": "1. Group the failures by message, and by type of job. A few types point to their code or their data, and all types point to something they share.\n2. Open one failed job and read its stored input. Compare it, field by field, with one that succeeded earlier.\n3. Find the time of the first failure, and list what was released just before it, in the workers and in the systems that send them work."
+  },
+  {
+   "at": null,
+   "label": "R7",
+   "kind": "passage",
+   "locator": "Host names that do not resolve / What the error codes mean",
+   "snapshot": "- `ENOTFOUND` or `NXDOMAIN`: the name server answered that this name does not exist.\n- `EAI_AGAIN`: no answer arrived in time. The name server is overloaded or cannot be reached.\n- `ECONNREFUSED`: the name was found and the machine answered, but nothing listens on that port. This runbook does not apply."
+  },
+  {
+   "at": null,
+   "label": "R8",
+   "kind": "passage",
+   "locator": "Containers that keep restarting / Too much memory",
+   "snapshot": "Compare the memory curve of several days. A steady climb that ends in a restart suggests a leak, and a sudden peak suggests one large request. Take a heap snapshot before you raise the limit. For Node.js, set `--max-old-space-size` to about three quarters of the container's limit."
+  }
+ ],
+ "findings": [
+  {
+   "position": 1,
+   "title": "Memory leak caused by keeping basket prices in memory",
+   "component": "checkout-service",
+   "causeCategory": "code_defect",
+   "qualifier": "well_supported",
+   "explanation": "The checkout-service deployed version 7.5.0 which introduced keeping the price of every basket in memory. Over time, memory consumption steadily climbed until hitting the container limit of 512 megabytes, resulting in allocation failures, long garbage collection pauses, container terminations with exit code 137, and repeating checkout errors.",
+   "nextCheck": "Inspect the cache growth logic in version 7.5.0 and ensure old basket entries are cleaned up properly.",
+   "cites": {
+    "C3": "supports",
+    "L3": "supports",
+    "L4": "supports",
+    "L5": "supports",
+    "L10": "supports",
+    "L12": "supports",
+    "L13": "supports",
+    "L16": "supports"
+   }
+  }
+ ]
+}

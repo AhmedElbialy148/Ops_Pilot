@@ -50,7 +50,7 @@ test("breaking the payment service shows failing activity and one new incident",
   await page.keyboard.press("Enter");
 
   const status = payments.getByRole("status");
-  await expect(status).toContainText("Incident #1 opened", { timeout: 10_000 });
+  await expect(status).toContainText("Incident #2 opened", { timeout: 10_000 });
   await expect(status).toContainText("payment-service");
   await expect(status).toContainText("Critical");
   await expect(status).toContainText("10 or more errors in 5 minutes");
@@ -62,16 +62,16 @@ test("breaking the payment service shows failing activity and one new incident",
 
   // Already failing: more errors join the same incident, also after a reload.
   await page.reload();
-  await expect(status).toContainText("Incident #1 is active");
+  await expect(status).toContainText("Incident #2 is active");
   await payments.getByRole("button", { name: "Send more errors" }).click();
-  await expect(status).toContainText("Incident #1 received more errors");
+  await expect(status).toContainText("Incident #2 received more errors");
   await expect(page.getByRole("heading", { name: "1 of 5 parts failing" })).toBeVisible();
 
   // The incident it names is one click away.
-  await status.getByRole("link", { name: "Incident #1" }).click();
+  await status.getByRole("link", { name: "Incident #2" }).click();
   await expect(page).toHaveURL(/\/incidents\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { level: 1, name: "Repeated errors in payment-service" })).toBeVisible();
-  await expect(page.getByText("Incidents / #1")).toBeVisible();
+  await expect(page.getByText("Incidents / #2")).toBeVisible();
 });
 
 test("shows progress, and an error that can be retried", async ({ page }, info) => {
@@ -107,7 +107,7 @@ test("shows progress, and an error that can be retried", async ({ page }, info) 
 
   await page.unroute("**/api/demo-shop/scenarios/sign-in");
   await signIn.getByRole("button", { name: "Break sign-in" }).click();
-  await expect(signIn.getByRole("status")).toContainText("Incident #1 opened");
+  await expect(signIn.getByRole("status")).toContainText("Incident #2 opened");
   await expect(signIn.getByRole("alert")).toHaveCount(0);
 });
 
@@ -115,7 +115,7 @@ test("a part works again once its incident is closed elsewhere", async ({ page }
   await openShop(page);
   const payments = part(page, "Payments");
   await payments.getByRole("button", { name: "Break the payment service" }).click();
-  const link = payments.getByRole("status").getByRole("link", { name: "Incident #1" });
+  const link = payments.getByRole("status").getByRole("link", { name: "Incident #2" });
   const id = (await link.getAttribute("href"))!.split("/").at(-1);
   const closed = await page.request.patch("/api/incidents/" + id, {
     headers: { origin: new URL(page.url()).origin }, data: { expectedStatus: "open", status: "closed" },

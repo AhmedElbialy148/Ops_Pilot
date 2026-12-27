@@ -1,0 +1,146 @@
+.panel, .start, .findings, .steps, .finding, .notices, .blocked, .sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+}
+.panel > p { max-width: 75ch; }
+
+.heading { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; color: var(--text-strong); font-size: 15px; }
+.subheading { color: var(--text-strong); font-size: 13px; }
+.muted { color: var(--text-muted); font-size: 12px; }
+.news { font-size: 13px; }
+.warning { color: var(--warning); }
+.error { color: var(--danger); font-size: 13px; }
+/* Keeps its place in the document, so that it is announced, without a gap in the layout. */
+.error:empty { position: absolute; }
+
+/* Text from an app, a document or an AI: any length, any characters, and its direction must not leak out. */
+.outside { overflow-wrap: anywhere; unicode-bidi: isolate; }
+
+.row, .top { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.top { justify-content: space-between; }
+.pending { cursor: progress; opacity: 0.55; }
+
+.option { display: flex; gap: 10px; align-items: start; justify-self: start; padding: 4px 0; font-size: 13px; cursor: pointer; }
+.option input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent-strong); }
+.option .muted { display: block; }
+
+.notices { gap: 8px; padding: 12px 14px; border: 1px solid var(--warning-border); border-radius: var(--radius-small); font-size: 13px; }
+.notices ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+
+/* Findings */
+
+.finding { padding: 18px; border: 1px solid var(--border-strong); border-radius: var(--radius-small); background: var(--surface-sunken); font-size: 13px; }
+.finding h4 { margin: 0; color: var(--text-strong); font: 700 17px/1.35 var(--font-sans); }
+.finding h5 { margin: 0 0 6px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.finding > p { max-width: 80ch; }
+
+.facts { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; font-size: 13px; }
+.facts dt { color: var(--text-muted); font-size: 12px; }
+.facts dd { margin: 0; }
+
+.citations { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.citation {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  font: 12px/1.5 var(--font-mono);
+  text-align: left;
+  cursor: pointer;
+}
+.citation:hover { background: var(--surface-selected); }
+.citation strong { color: var(--accent); }
+
+/* Steps */
+
+.diagram {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 28px;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  list-style: none;
+  font-size: 12px;
+}
+.diagram li {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+}
+.diagram li + li::before {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: 28px;
+  border-top: 1px dashed var(--border-strong);
+  content: "";
+}
+.diagram li[data-state="running"] { border-color: var(--warning); }
+.diagram li[data-state="done"] { border-color: var(--success-border); }
+.diagram li[data-state="stopped"] { border-color: var(--danger-border); }
+.stage { color: var(--text-strong); font-weight: 700; }
+.number { color: var(--text-muted); font-weight: 500; }
+.state { color: var(--text-muted); }
+[data-state="running"] > .state, [data-state="refused"] > .state { color: var(--warning); }
+[data-state="done"] > .state, [data-state="ok"] > .state { color: var(--success); }
+[data-state="failed"] > .state, [data-state="stopped"] > .state { color: var(--danger); }
+
+.activity { display: grid; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.activity li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.activity .state { font-size: 12px; }
+
+/* The open evidence */
+
+.dialog {
+  width: min(600px, 100%);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+.dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+.sheet { min-height: 100%; padding: 24px; }
+.snapshot {
+  max-height: 65dvh;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  font: 13px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 760px) {
+  .diagram { grid-auto-flow: row; gap: 14px; padding: 14px; }
+  .diagram li { grid-template-columns: 1fr auto; }
+  .diagram li + li::before { top: auto; right: auto; bottom: 100%; left: 24px; width: 0; height: 14px; border-top: 0; border-left: 1px dashed var(--border-strong); }
+  .dialog { width: 100%; border-left: 0; }
+}

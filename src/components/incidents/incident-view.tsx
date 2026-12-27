@@ -24,10 +24,10 @@ type Result = {
   retry?: Status;
 };
 
-type Props = { initial: Incident; changes: ReactNode; logs: ReactNode };
+type Props = { initial: Incident; investigation: ReactNode; changes: ReactNode; logs: ReactNode };
 
-/** The page of one incident. A status change updates all of it except the changes and logs. */
-export function IncidentView({ initial, changes, logs }: Props) {
+/** The page of one incident. A status change here updates the status and timeline at once, and the rest a moment later. */
+export function IncidentView({ initial, investigation, changes, logs }: Props) {
   const router = useRouter();
   // A form action, so a click made before the page is interactive is not lost.
   const [result, change, pending] = useActionState(changeStatus.bind(null, initial.id), {});
@@ -39,14 +39,15 @@ export function IncidentView({ initial, changes, logs }: Props) {
     if (reply) router.refresh();
   }, [reply, router]);
 
-  // The button that was pressed is gone after a change, so the focus goes to the status it changed.
+  // The button that was pressed is gone after a change, so the focus goes to the status it changed. A change that came
+  // from elsewhere, such as from starting an investigation, must not move the focus.
   const heading = useRef<HTMLHeadingElement>(null);
   const seen = useRef(incident.status);
   useEffect(() => {
     if (seen.current === incident.status) return;
     seen.current = incident.status;
-    heading.current?.focus();
-  }, [incident.status]);
+    if (reply?.status === incident.status) heading.current?.focus();
+  }, [incident.status, reply]);
 
   // Not `disabled`, which would take the focus away from someone using the keyboard.
   const button = {
@@ -70,6 +71,7 @@ export function IncidentView({ initial, changes, logs }: Props) {
       </header>
 
       <div className={styles.columns}>
+        {investigation}
         <div className={styles.side}>
           <Panel className={styles.stack} aria-labelledby="status">
             <h2 id="status" ref={heading} tabIndex={-1} className={styles.heading}>

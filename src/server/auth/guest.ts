@@ -3,6 +3,7 @@ import { adminClient, pool, transaction } from "@/server/db/privileged";
 import { describe, ProblemError } from "@/server/http/problem";
 import { clientAddress, hashAddress } from "./client-address";
 import { isRateLimited, saveSession, signInClient, signInUnavailable } from "./credentials";
+import { addRecordedExample } from "./guest-seed";
 
 const GUESTS_PER_HOUR = 5;
 
@@ -31,7 +32,8 @@ async function enterWorkspace(address: string | null): Promise<{ expiresAt: Date
   const userId = data.user.id;
   try {
     const workspace = await transaction(async (client) => {
-      const { rows } = await client.query("select expires_at from private.create_workspace($1, 'guest')", [userId]);
+      const { rows } = await client.query("select id, expires_at from private.create_workspace($1, 'guest')", [userId]);
+      await addRecordedExample(client, rows[0].id);
       return rows[0];
     });
     await saveSession(data.session);

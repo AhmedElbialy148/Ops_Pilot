@@ -24,8 +24,8 @@ export default async function LandingPage() {
       <Brand />
       <h1>From an alert to a cause you can check.</h1>
       <p className={styles.lead}>
-        OpsPilot spots failures in application logs and opens an incident with the logs and changes around it. An AI
-        investigation that links every claim to its evidence is coming next.
+        OpsPilot spots failures in application logs, investigates them with AI, and links every claim to its evidence.
+        It only looks: it never changes the app.
       </p>
       {state === "active" ? (
         <p><Link className={styles.primary} href="/overview">Open your workspace</Link></p>

@@ -111,9 +111,9 @@
 .logs li[data-level="warn"] .level { color: var(--warning); }
 
 @media (min-width: 1000px) {
-  .columns { grid-template-columns: minmax(0, 1fr) 320px; }
-  /* First in the document, because it matters most on a small screen. */
-  .side { grid-row: 1; grid-column: 2; }
+  /* The side can be higher than the investigation. The second row takes up the difference. */
+  .columns { grid-template: auto 1fr / minmax(0, 1fr) 320px; }
+  .side { grid-area: 1 / 2 / span 2; }
 }
 
 @media (max-width: 640px) {

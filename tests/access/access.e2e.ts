@@ -131,8 +131,9 @@ test("a visitor enters the demo by keyboard and sees when it ends", async ({ pag
   await expect(page.getByText("Demo data", { exact: true })).toBeVisible();
 
   const session = await (await page.request.get("/api/session")).json();
-  await expect(page.locator("time")).toHaveAttribute("datetime", session.expiresAt);
-  await expect(page.locator("time")).toHaveText(/UTC$/);
+  const end = page.getByText(/^Demo ends/).locator("time");
+  await expect(end).toHaveAttribute("datetime", session.expiresAt);
+  await expect(end).toHaveText(/UTC$/);
   await expect(page.getByText("Integrations")).toHaveCount(0);
   expect(await page.content()).not.toContain("Integrations");
   await expectUsable(page);

@@ -24,17 +24,21 @@ export default async function OverviewPage() {
 }
 
 async function Incidents({ session }: { session: Session }) {
-  const { total, open, investigating, critical, attention, activity } = await overview(session);
-  if (total === 0) {
+  const { total, exampleId, open, investigating, critical, attention, activity } = await overview(session);
+  // The recorded example is not something that happened here.
+  if (total === (exampleId ? 1 : 0)) {
     return (
       <Panel className={shared.empty}>
         <h2 className={shared.heading}>Your workspace is ready</h2>
         {session.role === "guest" && <p>It is private to this browser and contains only demo data.</p>}
         <p>
-          There are no incidents yet. Break a part of the demo shop, and OpsPilot opens an incident by itself when it
+          Nothing has gone wrong yet. Break a part of the demo shop, and OpsPilot opens an incident by itself when it
           sees the errors.
         </p>
         <p><Link href="/demo-shop">Go to the demo shop</Link></p>
+        {exampleId && (
+          <p>Or first <Link href={`/incidents/${exampleId}`}>see a finished investigation</Link>, recorded earlier.</p>
+        )}
       </Panel>
     );
   }

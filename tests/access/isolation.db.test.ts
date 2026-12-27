@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { PoolClient } from "pg";
 import { pool } from "@/server/db/privileged";
 import { OTHER_POLICIES, ROWS, WITHOUT_WORKSPACE_ID } from "./fixtures";
-import { current, HOST, newGuest, readSession, removeCreatedGuests, type Guest } from "./helpers";
+import { current, HOST, newAddress, newGuest, readSession, removeCreatedGuests, type Guest } from "./helpers";
 
 vi.mock("next/headers", async () => {
   const { current } = await import("./helpers");
@@ -180,8 +180,8 @@ let b: Guest;
 
 beforeAll(async () => {
   tables = await listTables();
-  a = await newGuest();
-  b = await newGuest();
+  a = await newGuest(newAddress(), { example: true });
+  b = await newGuest(newAddress(), { example: true });
   for (const guest of [a, b]) for (const row of ROWS) await pool().query(row, [guest.workspaceId]);
 });
 beforeEach(() => {
@@ -249,7 +249,7 @@ describe("another guest's workspace", () => {
   });
 
   it("has incidents that look the same as ones that do not exist, on the page and in the API", async () => {
-    const { rows } = await pool().query("select id from public.incidents where workspace_id = $1", [a.workspaceId]);
+    const { rows } = await pool().query("select id from public.incidents where workspace_id = $1 order by number desc", [a.workspaceId]);
     const theirs: string = rows[0].id;
     const incident = await import("@/app/api/incidents/[id]/route");
     const { default: IncidentPage } = await import("@/app/(console)/incidents/[id]/page");
@@ -275,11 +275,13 @@ describe("another guest's workspace", () => {
 
     const { GET: list } = await import("@/app/api/incidents/route");
     const listed = async () => (await (await list(new Request(`https://${HOST}/api/incidents`))).json()).items.map((item: { id: string }) => item.id);
-    expect(await listed()).not.toContain(theirs);
+    for (const { id } of rows) expect(await listed()).not.toContain(id);
     // Its owner does reach it.
     current.browser = a.browser;
     expect((await get(theirs)).status).toBe(200);
-    expect(await listed()).toEqual([theirs]);
+    // The new one first, then the recorded example.
+    expect(rows).toHaveLength(2);
+    expect(await listed()).toEqual(rows.map((row) => row.id));
     await expect(IncidentPage(params(theirs))).resolves.toBeTruthy();
   });
 

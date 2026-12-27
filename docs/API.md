@@ -75,6 +75,13 @@ Uploads up to 4 MB pass through the API, because Vercel's default request limit 
 **Response allowlist:** `{ items, nextCursor }`. Each item has `id`, `status`, `createdAt`, `startedAt`, `finishedAt`, `incident` (`id`, `number`, `title`) and `usage`, as in get-run.
 **Order:** by `createdAt`, then `id`. Runs added while someone pages do not repeat or hide others.
 
+## Operation: get-evidence
+
+**Purpose:** the exact saved copy behind a citation (R-06).
+**Response allowlist:** `id`, `runId`, `label`, `kind` (`log`, `change`, `passage`, `incident`), `locator`, `snapshot`, `occurredAt` (null when not dated). This is text from outside: show it, never interpret it. Another workspace's ID, an unknown ID and an invalid ID all get the same 404.
+
+In get-run, the notice code `recorded_example` marks the recorded investigation that every new guest workspace starts with.
+
 ## Operation: break-shop
 
 Replies 202 with `opened` (whether this call opened the incident), `incident` (`id`, `number`, `service`, `severity`, `rule`, or null when there are not enough errors yet) and `activity`, the latest error lines.

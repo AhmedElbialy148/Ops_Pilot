@@ -75,8 +75,11 @@ const announced = (page: Page) => page.getByRole("main").getByRole("status");
 const statusPanel = (page: Page) => page.getByRole("region", { name: /^Status/ });
 const timeline = (page: Page) => page.getByRole("region", { name: "Timeline" }).getByRole("listitem");
 
-test("an empty workspace explains what to do, on both screens", async ({ page }, info) => {
+test("an empty workspace explains what to do, on both screens", async ({ page, db }, info) => {
   await enterDemo(page);
+  // A new demo starts with the recorded example. Without it, the workspace is as empty as a new owner's.
+  await db.query("delete from public.incidents where workspace_id = $1", [await workspaceOf(page, db)]);
+  await page.reload();
   await expect(page.getByRole("heading", { name: "Your workspace is ready" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Go to the demo shop" })).toBeVisible();
   await expectUsable(page);
@@ -89,6 +92,25 @@ test("an empty workspace explains what to do, on both screens", async ({ page },
   await page.screenshot({ path: info.outputPath("queue-empty.png"), fullPage: true });
   await page.getByRole("link", { name: "Go to the demo shop" }).click();
   await expect(page).toHaveURL("/demo-shop");
+});
+
+test("a new demo has the recorded example in the queue, and nothing that needs attention", async ({ page }) => {
+  await enterDemo(page);
+  await expect(page.getByRole("heading", { name: "Your workspace is ready" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to the demo shop" })).toBeVisible();
+  await expectUsable(page);
+  await page.getByRole("link", { name: "see a finished investigation" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /^Recorded example/ })).toBeVisible();
+  // Its trace joins stored events and tool calls, so none may look unfinished.
+  await page.getByRole("link", { name: "See how this investigation worked" }).click();
+  await expect(page.getByRole("heading", { name: "How this investigation worked" })).toBeVisible();
+  await expect(page.getByText(/^search_logs · attempt 1$/).first()).toBeVisible();
+  await expect(page.getByText(/Did not finish/)).toHaveCount(0);
+
+  await nav(page, "Incidents").click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toContainText(/Recorded example.*Closed/s);
+  await expect(announced(page)).toHaveText("1 incident, newest first");
 });
 
 test("the command center shows real counts, urgent incidents and recent activity", async ({ page }, info) => {
@@ -119,8 +141,8 @@ test("the queue is filtered by keyboard, and its address keeps the filter", asyn
   await enterDemo(page);
   for (const key of ["payment-service", "sign-in", "order-jobs"]) await breakPart(page, key);
   await nav(page, "Incidents").click();
-  await expect(rows(page)).toHaveCount(3);
-  await expect(announced(page)).toHaveText("3 incidents, newest first");
+  await expect(rows(page)).toHaveCount(4);
+  await expect(announced(page)).toHaveText("4 incidents, newest first");
   await expectUsable(page);
   await page.screenshot({ path: info.outputPath("queue.png"), fullPage: true });
 
@@ -132,17 +154,16 @@ test("the queue is filtered by keyboard, and its address keeps the filter", asyn
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/incidents?severity=critical");
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page)).toContainText("payment-service");
-  await expect(announced(page)).toHaveText("1 incident, newest first");
+  await expect(rows(page)).toHaveText([/payment-service/, /Recorded example/]);
+  await expect(announced(page)).toHaveText("2 incidents, newest first");
   await expect(page.getByRole("button", { name: "Apply filters" })).toBeFocused();
 
   await page.reload();
-  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(2);
   await expect(page.getByLabel("Severity")).toHaveValue("critical");
 
   // Nothing matches: say so and offer the way back.
-  await page.getByLabel("Status").selectOption("closed");
+  await page.getByLabel("Status").selectOption("resolved");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(announced(page)).toHaveText("No incidents match.");
   await expectUsable(page);
@@ -150,7 +171,7 @@ test("the queue is filtered by keyboard, and its address keeps the filter", asyn
   await page.getByRole("link", { name: "Reset filters" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/incidents");
-  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page)).toHaveCount(4);
   await expect(page.getByLabel("Severity")).toHaveValue("");
   await expect(page.getByRole("heading", { name: "Incident queue" })).toBeFocused();
 
@@ -164,18 +185,19 @@ test("the queue is filtered by keyboard, and its address keeps the filter", asyn
   await expect(announced(page)).toHaveText("These filters are not valid.");
   await expectUsable(page);
   await page.getByRole("link", { name: "Reset filters" }).click();
-  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page)).toHaveCount(4);
 });
 
 test("older incidents are on further pages", async ({ page, db }) => {
   await enterDemo(page);
+  // With the recorded example, 61.
   await seedIncidents(db, await workspaceOf(page, db), 60);
   await nav(page, "Incidents").click();
   await expect(rows(page)).toHaveCount(50);
   await expectUsable(page);
   await page.getByRole("link", { name: "Older incidents" }).click();
-  await expect(rows(page)).toHaveCount(10);
-  await expect(announced(page)).toHaveText("10 incidents on this page, newest first");
+  await expect(rows(page)).toHaveCount(11);
+  await expect(announced(page)).toHaveText("11 incidents on this page, newest first");
   await expect(page.getByRole("link", { name: "Older incidents" })).toHaveCount(0);
   await page.getByRole("link", { name: "Back to the newest" }).click();
   await expect(rows(page)).toHaveCount(50);
@@ -219,7 +241,7 @@ test("an incident shows its timeline, logs and changes, and closing it is record
 
   // By keyboard. The focus follows the status, because the button that was pressed is gone.
   const panel = statusPanel(page);
-  await panel.getByRole("button", { name: "Start investigating" }).focus();
+  await panel.getByRole("button", { name: "Mark as investigating" }).focus();
   await page.keyboard.press("Enter");
   await expect(panel.getByRole("status")).toHaveText("Status changed to Investigating.");
   await expect(panel.getByRole("heading", { name: "Status Investigating" })).toBeFocused();
@@ -255,10 +277,10 @@ test("a change based on an old view is refused, and the person decides again", a
   const id = await breakPart(page, "sign-in");
   await page.goto(`/incidents/${id}`);
   const panel = statusPanel(page);
-  await expect(panel.getByRole("button", { name: "Start investigating" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Mark as investigating" })).toBeVisible();
   await move(page, id, "open", "resolved");
 
-  await panel.getByRole("button", { name: "Start investigating" }).click();
+  await panel.getByRole("button", { name: "Mark as investigating" }).click();
   await expect(panel.getByRole("alert")).toHaveText("The status has changed. This incident is now resolved.");
   await expect(panel.getByRole("heading", { name: "Status Resolved" })).toBeFocused();
   await expect(timeline(page)).toHaveCount(2);
@@ -273,14 +295,14 @@ test("a change based on an old view is refused, and the person decides again", a
   await expect(panel.getByRole("button", { name: "Reopen" })).toBeVisible();
   await breakPart(page, "sign-in");
   await panel.getByRole("button", { name: "Reopen" }).click();
-  await expect(panel.getByRole("alert")).toContainText("Incident #2 is already active for the same failure");
+  await expect(panel.getByRole("alert")).toContainText("Incident #3 is already active for the same failure");
   await expect(panel.getByRole("heading", { name: "Status Resolved" })).toBeVisible();
-  await panel.getByRole("link", { name: "Open incident #2" }).click();
-  await expect(page.getByText("Incidents / #2")).toBeVisible();
+  await panel.getByRole("link", { name: "Open incident #3" }).click();
+  await expect(page.getByText("Incidents / #3")).toBeVisible();
   await expect(statusPanel(page).getByRole("heading", { name: "Status Open" })).toBeVisible();
   await expect(statusPanel(page).getByRole("alert")).toHaveText("");
-  await statusPanel(page).getByRole("link", { name: "Incident #1" }).click();
-  await expect(page.getByText("Incidents / #1")).toBeVisible();
+  await statusPanel(page).getByRole("link", { name: "Incident #2" }).click();
+  await expect(page.getByText("Incidents / #2")).toBeVisible();
 });
 
 test("a lost connection keeps the page and offers a retry", async ({ page }) => {
@@ -365,7 +387,7 @@ test("screens show that they are loading, and a failure that can be retried", as
     await expect(announced(page)).toHaveText("Loading incidents…");
     await expect(page.getByRole("heading", { level: 1, name: "Incidents" })).toBeVisible();
   });
-  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page)).toHaveCount(2);
   await whileSlow("log_events", async () => {
     await page.goto(`/incidents/${id}`, { waitUntil: "commit" });
     await expect(page.getByText("Loading logs…")).toBeVisible();

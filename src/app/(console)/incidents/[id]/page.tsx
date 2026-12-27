@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Changes, Logs } from "@/components/incidents/evidence";
 import { IncidentView } from "@/components/incidents/incident-view";
 import { Loading } from "@/components/incidents/loading";
+import { Investigation } from "@/components/investigation/investigation";
 import { requirePageSession } from "@/server/auth/session";
 import { findIncident, incidentEvidence } from "@/server/incidents/incident";
 
@@ -20,6 +21,9 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
     <IncidentView
       key={incident.id}
       initial={incident}
+      investigation={
+        <Suspense fallback={<Loading what="investigation" />}><Investigation viewer={viewer} incidentId={incident.id} /></Suspense>
+      }
       changes={<Suspense fallback={<Loading what="changes" />}><Changes evidence={evidence} /></Suspense>}
       logs={<Suspense fallback={<Loading what="logs" />}><Logs service={incident.service} evidence={evidence} /></Suspense>}
     />

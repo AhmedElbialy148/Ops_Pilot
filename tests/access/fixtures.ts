@@ -24,10 +24,10 @@ export const ROWS: string[] = [
    select id, workspace_id, 1, title, 'Summary', 'Only for this workspace.',
           array_fill(1, array[3072])::extensions.vector, 'fixture'
    from document`,
-  // An investigation of that incident, with one row in each of its tables.
+  // An investigation of that incident, with one row in each of its tables. The recorded example has one already.
   `with investigation as (
      insert into public.investigations (workspace_id, incident_id)
-     select workspace_id, id from public.incidents where workspace_id = $1 returning id, workspace_id
+     select workspace_id, id from public.incidents where workspace_id = $1 and service = 'web' returning id, workspace_id
    ), run as (
      insert into public.runs (workspace_id, investigation_id, kind)
      select workspace_id, id, 'initial' from investigation returning id, workspace_id, investigation_id

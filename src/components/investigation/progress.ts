@@ -1,0 +1,84 @@
+import type { RunStatus } from "@/server/runs/run";
+import type { RunEvent } from "@/server/evidence/workbench";
+import { describeTool } from "./words";
+
+/** The stages that people see. The agent repeats some of its steps, so one stage can cover several. */
+export const STAGES = [
+  { name: "Collect evidence", steps: ["collect", "use_tools"] },
+  { name: "Analyse", steps: ["analyse"] },
+  { name: "Check citations", steps: ["validate_citations"] },
+  { name: "Finish", steps: ["finish"] },
+] as const;
+
+export type StageState = "waiting" | "running" | "done" | "stopped";
+export type Activity = {
+  /** The number of the event that began it. */
+  seq: number;
+  text: string;
+  state: "running" | "ok" | "failed" | "refused" | "stopped";
+  durationMs?: number;
+};
+export type Progress = {
+  /** Null before the first status event. */
+  status: RunStatus | null;
+  stages: { name: string; state: StageState }[];
+  /** Index of the stage that is running, or was last. Null before the first step. */
+  current: number | null;
+  activity: Activity[];
+  notices: { code: string; message: string }[];
+};
+
+/** What the stored events say, and nothing else. Types that are not known here are ignored. */
+export function readProgress(events: RunEvent[]): Progress {
+  let status: RunStatus | null = null;
+  let current: number | null = null;
+  const activity: Activity[] = [];
+  const notices: Progress["notices"] = [];
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+  for (const { seq, type, data } of events) {
+    if (type === "run_status") status = data.status as RunStatus;
+    if (type === "warning") notices.push({ code: text(data.code), message: text(data.message) });
+    if (type === "step_started") {
+      const stage = STAGES.findIndex(({ steps }) => (steps as readonly string[]).includes(text(data.step)));
+      if (stage >= 0) current = stage;
+    }
+    if (type === "step_finished" && (data.step === "analyse" || data.step === "validate_citations")) {
+      activity.push({ seq, text: text(data.summary), state: "ok" });
+    }
+    if (type === "tool_denied") activity.push({ seq, text: `${text(data.reason)} (${text(data.tool)})`, state: "refused" });
+    const again = Number(data.attempt) > 1 ? ", second try" : "";
+    if (type === "tool_started") activity.push({ seq, text: `${describeTool(text(data.tool)).doing}${again}`, state: "running" });
+    if (type === "tool_finished") {
+      const tool = describeTool(text(data.tool));
+      const done = data.status === "ok";
+      const entry: Activity = {
+        // The rest of the summary is advice for the agent.
+        seq, text: done ? `${tool.done}${again}: ${text(data.summary).split(". ")[0]!.replace(/\.$/, "")}` : `The ${tool.noun} failed${again && " again"}`,
+        state: done ? "ok" : "failed", durationMs: Number(data.durationMs),
+      };
+      // Searches run one after another, so the one that ends is the one that is running.
+      const started = activity.findLastIndex((one) => one.state === "running");
+      if (started < 0) activity.push(entry);
+      else activity[started] = { ...entry, seq: activity[started]!.seq };
+    }
+  }
+
+  const over = status !== null && status !== "queued" && status !== "running";
+  const stages = STAGES.map(({ name }, index) => {
+    const state: StageState =
+      status === "completed" || status === "waiting_approval" || (current !== null && index < current) ? "done"
+      : index !== current ? "waiting"
+      : over ? "stopped"
+      : "running";
+    return { name, state };
+  });
+  if (over) for (const one of activity) if (one.state === "running") one.state = "stopped";
+  return { status, stages, current, activity, notices };
+}
+
+/** Both lists hold stored events, so the same number is the same event. */
+export function mergeEvents(stored: RunEvent[], live: RunEvent[]): RunEvent[] {
+  const known = new Map([...stored, ...live].map((event) => [event.seq, event]));
+  return [...known.values()].sort((a, b) => a.seq - b.seq);
+}

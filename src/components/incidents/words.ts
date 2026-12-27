@@ -9,7 +9,7 @@ export const SEVERITY: Record<Severity, { label: string; tone: Tone }> = {
 
 export const STATUS: Record<Status, { label: string; tone: Tone; action: string }> = {
   open: { label: "Open", tone: "neutral", action: "Reopen" },
-  investigating: { label: "Investigating", tone: "warning", action: "Start investigating" },
+  investigating: { label: "Investigating", tone: "warning", action: "Mark as investigating" },
   resolved: { label: "Resolved", tone: "success", action: "Mark as resolved" },
   closed: { label: "Closed", tone: "neutral", action: "Close incident" },
 };

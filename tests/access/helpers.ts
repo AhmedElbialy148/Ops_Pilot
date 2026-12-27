@@ -37,8 +37,11 @@ export type Guest = { browser: Browser; userId: string; workspaceId: string; tok
 
 const created = new Set<string>();
 
-/** Enters the demo as a new visitor and returns what an attacker could take from that browser. */
-export async function newGuest(address = newAddress()): Promise<Guest> {
+/**
+ * Enters the demo as a new visitor and returns what an attacker could take from that browser. The recorded example is
+ * taken out of the workspace, so that it is as empty as the owner's, unless the test says that it needs the example.
+ */
+export async function newGuest(address = newAddress(), { example = false } = {}): Promise<Guest> {
   current.browser = new Browser();
   const reply = await enterDemo(address);
   if (reply.status !== 201) throw new Error(`Guest not created: ${reply.status}`);
@@ -46,7 +49,13 @@ export async function newGuest(address = newAddress()): Promise<Guest> {
   const userId = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()).sub as string;
   created.add(userId);
   const { rows } = await pool().query("select workspace_id from public.memberships where user_id = $1", [userId]);
-  return { browser: current.browser, userId, workspaceId: rows[0].workspace_id, token };
+  const workspaceId: string = rows[0].workspace_id;
+  if (!example) {
+    for (const table of ["incidents", "log_events", "change_events"]) {
+      await pool().query(`delete from public.${table} where workspace_id = $1`, [workspaceId]);
+    }
+  }
+  return { browser: current.browser, userId, workspaceId, token };
 }
 
 export function tokenOf(browser: Browser): string {

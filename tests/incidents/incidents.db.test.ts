@@ -401,7 +401,7 @@ describe("changes that overlap", () => {
 describe("the command center", () => {
   it("counts active incidents, puts critical ones first and lists the latest activity", async () => {
     const { overview } = await import("@/server/incidents/overview");
-    expect(await overview(guest)).toEqual({ total: 0, open: 0, investigating: 0, critical: 0, attention: [], activity: [] });
+    expect(await overview(guest)).toEqual({ total: 0, exampleId: null, open: 0, investigating: 0, critical: 0, attention: [], activity: [] });
     const all = await seedIncidents(pool(), guest.workspaceId, 48);
     const id = await openIncident();
     await move(id, "open", "investigating");
