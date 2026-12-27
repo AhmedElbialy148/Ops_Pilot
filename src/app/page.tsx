@@ -24,8 +24,8 @@ export default async function LandingPage() {
       <Brand />
       <h1>From an alert to a cause you can check.</h1>
       <p className={styles.lead}>
-        OpsPilot spots failures in application logs, investigates them with AI, and links every claim to its evidence.
-        Nothing is created until a person approves it.
+        OpsPilot spots failures in application logs and opens an incident with the logs and changes around it. An AI
+        investigation that links every claim to its evidence is coming next.
       </p>
       {state === "active" ? (
         <p><Link className={styles.primary} href="/overview">Open your workspace</Link></p>
@@ -34,7 +34,7 @@ export default async function LandingPage() {
           {state === "expired" && <p role="status">Your demo has ended. You can start a new one.</p>}
           <TryDemo />
           <p className={styles.note}>
-            No account needed. You get a private workspace with sample data for 24 hours.{" "}
+            No account needed. You get a private workspace with a simulated shop to break, for 24 hours.{" "}
             <Link href="/sign-in">Owner sign in</Link>
           </p>
         </>

@@ -1,7 +1,6 @@
 # Roadmap — OpsPilot
 
-Source documents: [discovery](../docs/DISCOVERY.md), [requirements](../docs/PRD.md), [architecture](../docs/ARCHITECTURE.md), [API](../docs/API.md), [database](../docs/DATABASE.md). Original idea: a private blueprint, not published here. Where they differ, the documents in `docs/` win.
-Status lives in task headers only. For the live view, run `node .claude/skills/engineering/scripts/board.mjs planning`.
+Source documents: [discovery](../docs/DISCOVERY.md), [requirements](../docs/PRD.md), [architecture](../docs/ARCHITECTURE.md), [API](../docs/API.md), [database](../docs/DATABASE.md). Status lives in the header of each task file.
 
 ## MVP scope
 

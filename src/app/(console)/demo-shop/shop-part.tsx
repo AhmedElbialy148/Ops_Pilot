@@ -9,24 +9,37 @@ import { Panel } from "@/components/ui/panel";
 import type { Breakage, ShopIncident, ShopPart } from "@/server/demo-shop/shop";
 import styles from "./demo-shop.module.css";
 
-type Result = { breakage?: Breakage; error?: string };
+type Result = {
+  breakage?: Breakage;
+  /** The page data on screen when `breakage` arrived. Newer data replaces its incident. */
+  shown?: ShopPart;
+  error?: string;
+  /** The demo or the sign-in has ended. */
+  ended?: boolean;
+};
 
 export function ShopPartCard({ part }: { part: ShopPart }) {
   const router = useRouter();
   // A form action, so a click made before the page is interactive is not lost.
-  const [{ breakage, error }, breakPart, pending] = useActionState(async (last: Result): Promise<Result> => {
+  const [{ breakage, shown, error, ended }, breakPart, pending] = useActionState(async (last: Result): Promise<Result> => {
     try {
-      const reply = await fetch(`/api/demo-shop/scenarios/${part.key}`, { method: "POST" });
-      if (!reply.ok) return { ...last, error: ((await reply.json()) as { detail: string }).detail };
+      const reply = await fetch(`/api/demo-shop/scenarios/${part.key}`, {
+        method: "POST",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!reply.ok) {
+        const { detail } = (await reply.json()) as { detail: string };
+        return { ...last, error: detail, ended: reply.status === 401 };
+      }
       const next = (await reply.json()) as Breakage;
       // Updates the count at the top of the page.
       router.refresh();
-      return { breakage: next };
+      return { breakage: next, shown: part };
     } catch {
-      return { ...last, error: "The shop did not answer. Check your connection and try again." };
+      return { ...last, ended: false, error: "The shop did not answer. Check your connection and try again." };
     }
   }, {});
-  const incident = breakage?.incident ?? part.incident;
+  const incident = breakage && shown === part ? breakage.incident : part.incident;
 
   return (
     <Panel className={styles.part} aria-labelledby={`part-${part.key}`} aria-busy={pending}>
@@ -50,7 +63,9 @@ export function ShopPartCard({ part }: { part: ShopPart }) {
       )}
       {/* Always present, so that screen readers announce what appears in it. */}
       <div role="status">{describe(incident, breakage)}</div>
-      <p role="alert" className={styles.error}>{error}</p>
+      <p role="alert" className={styles.error}>
+        {error} {ended && <Link href="/">Go to the start page</Link>}
+      </p>
       <form action={breakPart}>
         {/* Not `disabled`, which would take the focus away from someone using the keyboard. */}
         <Button
@@ -69,8 +84,8 @@ export function ShopPartCard({ part }: { part: ShopPart }) {
 }
 
 function describe(incident: ShopIncident | null, breakage?: Breakage) {
-  if (!incident) return breakage && <p>The errors were stored. There are not enough yet to open an incident.</p>;
-  const news = !breakage ? "is active" : breakage.opened ? "opened" : "received more errors";
+  if (!incident) return breakage && !breakage.incident && <p>The errors were stored. There are not enough yet to open an incident.</p>;
+  const news = breakage?.incident?.id !== incident.id ? "is active" : breakage.opened ? "opened" : "received more errors";
   return (
     <div className={styles.incident}>
       <p><Link href={`/incidents/${incident.id}`}>Incident #{incident.number}</Link> {news}</p>

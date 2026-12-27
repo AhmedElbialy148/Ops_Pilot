@@ -1,6 +1,6 @@
 # Data model — OpsPilot
 
-Status: draft. Engine: Supabase Postgres with `pgvector`. ORM: none; SQL migrations in `supabase/migrations`, generated TypeScript types. Last changed: 2026-12-27.
+Status: partly built. Engine: Supabase Postgres with `pgvector`. ORM: none; SQL migrations in `supabase/migrations`. Last changed: 2026-12-27.
 Source requirements: [PRD.md](PRD.md). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). Volume assumptions: A-01, A-02 and A-07 in [DISCOVERY.md](DISCOVERY.md).
 
 ## Entities and relationships
@@ -223,6 +223,7 @@ Concurrency timeline for I-08:
 | Guest workspace | Hard | 24 hours (D-07); the hourly job deletes it soon after | All rows cascade. Agent checkpoints and the anonymous user are deleted by the same job | Anonymous user ID |
 | Demo logs in the owner workspace | Hard | 7 days | Evidence snapshots remain | None |
 | Real app logs and changes | Hard | Chosen per project, 1–30 days (D-17) | Evidence snapshots remain until the incident or project is deleted | Possible in log text; recognised secrets are masked |
+| Intake batch IDs | Hard | Real projects: 7 days, longer than any client retries. Guests: until the workspace is deleted, because they count towards the failure limit | None | None |
 | Real project | Hard, by the owner | Until deleted | Logs, incidents, investigations, checkpoints | As above |
 | Guest creation attempts | Hard | 1 hour; older rows are deleted on each new attempt and by the hourly job from T-018 | None | Keyed hash of a network address |
 | Usage counters | None | Kept; one small row per day | None | None |

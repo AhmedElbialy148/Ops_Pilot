@@ -111,6 +111,31 @@ test("shows progress, and an error that can be retried", async ({ page }, info) 
   await expect(signIn.getByRole("alert")).toHaveCount(0);
 });
 
+test("a part works again once its incident is closed elsewhere", async ({ page }) => {
+  await openShop(page);
+  const payments = part(page, "Payments");
+  await payments.getByRole("button", { name: "Break the payment service" }).click();
+  const link = payments.getByRole("status").getByRole("link", { name: "Incident #1" });
+  const id = (await link.getAttribute("href"))!.split("/").at(-1);
+  const closed = await page.request.patch("/api/incidents/" + id, {
+    headers: { origin: new URL(page.url()).origin }, data: { expectedStatus: "open", status: "closed" },
+  });
+  expect(closed.status()).toBe(200);
+  await part(page, "Sign-in").getByRole("button", { name: "Break sign-in" }).click();
+  await expect(page.getByRole("heading", { name: "1 of 5 parts failing" })).toBeVisible();
+  await expect(payments.getByText("Working")).toBeVisible();
+  await expect(link).toHaveCount(0);
+});
+
+test("a demo that ends while the shop is open leads back to the start", async ({ page }) => {
+  await openShop(page);
+  await page.context().clearCookies();
+  const payments = part(page, "Payments");
+  await payments.getByRole("button", { name: "Break the payment service" }).click();
+  await payments.getByRole("alert").getByRole("link", { name: "Go to the start page" }).click();
+  await expect(page.getByRole("button", { name: "Try the demo" })).toBeVisible();
+});
+
 test("a visitor without a workspace is sent to the start", async ({ page }) => {
   await page.goto("/demo-shop");
   await expect(page).toHaveURL("/");

@@ -24,7 +24,7 @@ Requirements most able to break the design: R-07 (a run must survive a stopped s
 |---|---|---|---|
 | R-07 interrupted run | Each step is saved in Postgres; a new request continues the run | Same saving needed, because deploys restart the container | Queue redelivers; saving still needed |
 | R-09 one ticket | Unique approval reference in Postgres | Same | Same |
-| QA-01 isolation | Row-level security plus scoped server code | Same | Same, with one more privileged service |
+| QA-01 isolation | Workspace filter in server code, plus row-level security | Same | Same, with one more privileged service |
 | When the AI provider is slow | Segment ends near its time budget and continues in the next | Run waits in process | Worker waits |
 | Monthly hosting cost | Free tier | Usually a small paid instance | Paid worker plus queue |
 | Things to operate | One deployment and Supabase | One container and Supabase | Two deployments, a queue and Supabase |
@@ -81,7 +81,7 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 |---|---|---|---|
 | Browser → API | Guest or owner; OpsPilot | Supabase session cookie; workspace and role come from the memberships table, never from the request | Input schema, request origin on writes, role, workspace, guest expiry, and guest creation limited per visitor address (stored only as a short-lived hash) |
 | Real app → intake API | Connected app; OpsPilot | Project key, stored only as a hash; it decides the project and workspace | Size and count limits, schema, rate, secret redaction |
-| API → database | OpsPilot; Supabase | Reads use the user's token, so row-level security applies. Browser-held tokens have no direct insert, update or delete rights on any table or file bucket, and cannot read key hashes. All writes go through server code that uses a privileged key and passes an explicit workspace ID | Row-level security, foreign keys that include the workspace |
+| API → database | OpsPilot; Supabase | The server uses a privileged connection, and every query names the workspace taken from the session. Row-level security is a second barrier: it limits what someone can do by using a browser's token directly against Supabase. Such tokens can only read their own workspace, never write, and cannot read key hashes | Workspace filter in every query, proven by a cross-workspace test for each operation; row-level security, proven by a test that lists all tables; foreign keys that include the workspace |
 | Agent → tools | Model output (untrusted); typed tools | The run's workspace and project are fixed by the server; the model cannot supply them | Tool allowlist, argument schema, result size |
 | Evidence → model | Logs, changes and documents (untrusted); model | — | Marked as quoted data. The safety guarantee comes from what the tools can do, not from the prompt |
 | OpsPilot → AI provider | OpsPilot; Google | Server-only key | Only redacted text. Real projects are refused unless AI use is on (D-18) |
@@ -166,19 +166,6 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Whether Supabase sees the visitor's address or the server's when the server creates guests. If it is the server's, all visitors share one limit | To verify in T-003 |
 | Gemini free quota for the chosen model; Supabase scheduled jobs on the Free plan | To verify in T-003 |
 | Gemini free tier: content may be used to improve Google products; the paid service is required when serving the EEA, UK or Switzerland ([terms](https://aistudio.google.com/docs/terms)) | Verified; recheck before launch |
-
-## Procedures for implementers
-
-| Procedure | Check it contributes |
-|---|---|
-| `standards/coding-guidelines` | Small, evidenced diffs in every task |
-| `technology/build-nextjs`, `standards/frontend-design` | Server and client boundaries; screen states, keyboard and responsive checks |
-| `technology/build-langgraph` | State channels, pause and resume, repeatable steps, scripted-model tests |
-| `technology/postgresql`, `engineering/database-design` | Constraints, concurrency tests, migration safety |
-| `engineering/api-design`, `standards/api-security`, `standards/problem-details` | Status codes, role and workspace matrix, error format |
-| `standards/client-crud-state` | Board moves, rollback on failure |
-| `standards/observability` | Structured logs without secrets |
-| `engineering/security-review` | Before approving T-002, T-012, T-015, T-016, T-017 and T-018 |
 
 ## Related documents
 

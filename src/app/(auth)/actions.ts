@@ -1,11 +1,11 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireSameOrigin } from "@/server/auth/origin";
 import { signInOwner } from "@/server/auth/owner";
-import { userClient } from "@/server/db/user";
+import { SessionCheckTimeout, userClient, withinTimeLimit } from "@/server/db/user";
 import { describe, ProblemError } from "@/server/http/problem";
 
 export type SignInState = { error?: string; email?: string };
@@ -31,6 +31,13 @@ export async function signIn(_previous: SignInState, form: FormData): Promise<Si
 export async function signOut(): Promise<void> {
   requireSameOrigin(await headers());
   // This browser only; other devices stay signed in.
-  await (await userClient()).auth.signOut({ scope: "local" });
+  try {
+    await withinTimeLimit((await userClient()).auth.signOut({ scope: "local" }));
+  } catch (error) {
+    if (!(error instanceof SessionCheckTimeout)) throw error;
+    // Supabase is not answering. Leaving must still work in this browser.
+    const store = await cookies();
+    for (const { name } of store.getAll()) if (/^sb-.+-auth-token/.test(name)) store.delete(name);
+  }
   redirect("/");
 }

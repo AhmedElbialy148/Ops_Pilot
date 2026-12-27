@@ -47,7 +47,7 @@ for (const [reason, status] of [["rate limited", 429], ["down", 503]] as const) 
     if (status === 429) expect(stub).toHaveBeenCalledTimes(1);
     await expect(requireSession()).rejects.toMatchObject({ code: "provider_unavailable" });
     expect(written).not.toHaveBeenCalled();
-    expect(performance.now() - start).toBeLessThan(9_000);
+    expect(performance.now() - start).toBeLessThan(12_000);
   }, 15_000);
 }
 

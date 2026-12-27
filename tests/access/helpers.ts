@@ -11,6 +11,7 @@ export class Browser {
     if (options?.maxAge === 0) this.cookies.delete(name);
     else this.cookies.set(name, value);
   };
+  delete = (name: string) => this.cookies.delete(name);
 }
 
 export const current = { browser: new Browser() };

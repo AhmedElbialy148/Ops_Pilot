@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: draft. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop and incident operations are built; the rest is planned. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -18,7 +18,7 @@ Machine-readable schema: none; this file is the contract. Request and response s
 | Repeated writes | Natural keys in place of a header: active run, approval decision, `batchId` | I-04, I-05, I-08 |
 | Concurrent edits | Clients send the `version` or `expectedStatus` they saw; 409 with the current state when outdated | I-11 |
 | Long-running work | 202 with a run resource and an event stream | R-05 |
-| Rate limits | 429 with `Retry-After`. Intake: 60 requests a minute per key | R-13, R-14 |
+| Rate limits | 429 with `Retry-After`, unless waiting does not help (a lifetime limit). Intake: 60 requests a minute per key | R-13, R-14 |
 | IDs and timestamps | UUIDs; RFC 3339 in UTC | — |
 
 Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, `invalid_key` 401, `forbidden` 403, `ai_not_allowed` 403, `guest_runs_disabled` 403, `not_found` 404, `state_conflict` 409, `already_decided` 409, `approval_expired` 409, `payload_changed` 409, `report_not_ready` 409, `too_large` 413, `validation` 422, `run_limit_reached` 429, `daily_limit_reached` 429, `rate_limited` 429, `internal` 500, `provider_unavailable` 503.
@@ -27,7 +27,7 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 
 | Op | R-ID | Method and path | Principal | Object rule | Success | Errors | Effects |
 |---|---|---|---|---|---|---|---|
-| enter-demo | R-01 | `POST /api/session/guest` | anyone | — | 201 | 429 | Anonymous user, workspace, membership, sample data |
+| enter-demo | R-01 | `POST /api/session/guest` | anyone | — | 201 | 429, 503 | Anonymous user, workspace, membership, sample data |
 | session | R-01, R-02, R-14 | `GET /api/session` | member | own | 200 | 401 | None. Returns role, expiry and remaining runs |
 | break-shop | R-03 | `POST /api/demo-shop/scenarios/{key}` | member | own demo project | 202 | 404, 429 | Logs, changes, perhaps an incident. At most 10 in 5 minutes, and 100 in a guest workspace's lifetime |
 | list-incidents | R-04 | `GET /api/incidents` | member | own workspace | 200 | 422 | None |
@@ -67,6 +67,10 @@ Uploads up to 4 MB pass through the API, because Vercel's default request limit 
 - **Get:** the incident with `moves` (the statuses it can go to), `previous`, `timeline { items, total }`, `logs { items, truncated }` and `changes { items, truncated }`. The timeline holds the latest 100 entries, logs at most 100 on each side of the opening, and changes at most 50. Long messages are cut and marked `messageCut`.
 - **Change status:** send `{ "status", "expectedStatus" }`, where `expectedStatus` is the status the person saw. Replies with the incident, without logs and changes. A 409 `state_conflict` carries the same shape in `current`, plus `activeIncident` when reopening is refused because a newer incident is active.
 - **Limit:** after 100 status changes an incident can only be closed; anything else gets 429 without `Retry-After`.
+
+## Operation: break-shop
+
+Replies 202 with `opened` (whether this call opened the incident), `incident` (`id`, `number`, `service`, `severity`, `rule`, or null when there are not enough errors yet) and `activity`, the latest error lines.
 
 ## Operation: start-run
 

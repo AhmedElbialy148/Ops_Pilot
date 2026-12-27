@@ -74,6 +74,17 @@ describe("the sign-out action", () => {
     expect((await readSession()).status).toBe(200);
   });
 
+  it("still ends it in this browser, in time, when Supabase does not answer", async () => {
+    await newGuest();
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      String(input instanceof Request ? input.url : input).includes("/logout") ? new Promise(() => {}) : real(input, init));
+    const start = performance.now();
+    await expect(signOut()).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") });
+    expect(performance.now() - start).toBeLessThan(8_000);
+    expect(current.browser.cookies.size).toBe(0);
+  });
+
   it("ends the session from this site", async () => {
     await newGuest();
     await expect(signOut()).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") });

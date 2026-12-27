@@ -1,6 +1,6 @@
 # ADR-004 — Apps push logs, and detection runs when logs arrive
 
-Status: proposed
+Status: accepted, built in T-004
 Date: 2026-12-27
 Deciders: project owner
 Requirements: R-03, R-13

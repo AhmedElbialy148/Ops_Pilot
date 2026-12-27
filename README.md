@@ -1,10 +1,11 @@
 # OpsPilot
 
-OpsPilot spots failures in application logs, investigates them with an AI agent, and links every claim to its evidence. Nothing is created until a person approves it.
+OpsPilot spots failures in application logs and helps you find the cause. It is in development.
 
-**Status:** in development. The [roadmap](planning/ROADMAP.md) shows what is planned, and the task files under `planning/` show what is done.
+- **Works today:** private demo workspaces, a simulated shop you can break, automatic detection from its logs, and incident screens with the related logs and changes.
+- **Planned:** an AI investigation that links every claim to its evidence, tickets created only after a person approves them, and log intake from real apps.
 
-Built with Next.js, LangGraph.js and Supabase as a single deployment.
+The [roadmap](planning/ROADMAP.md) has the details. Built with Next.js and Supabase as a single deployment; the investigation will use LangGraph.js.
 
 ## Run it locally
 
@@ -45,6 +46,8 @@ The hourly guest limit trusts the `x-forwarded-for` header, which Vercel sets it
 | `npm run test:db` | Behavior against the local database (start it with `npx supabase start`) |
 | `npm run test:e2e` | The app in a browser (run `npx playwright install chromium` once) |
 | `npm run perf` | Response times |
+
+On Windows, run the tests from a path with an uppercase drive letter (`C:\`, not `c:\`). Vitest fails to start otherwise.
 
 ## Design
 

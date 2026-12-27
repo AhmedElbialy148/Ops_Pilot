@@ -1,6 +1,6 @@
 # OpsPilot — Product requirements
 
-Status: draft, awaiting the owner's review
+Status: R-01 to R-04 are built; the rest is planned
 Discovery: [DISCOVERY.md](DISCOVERY.md)
 
 ## Problem and outcome
