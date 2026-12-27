@@ -1,17 +1,17 @@
 ---
 id: T-009
 title: Members watch a run and open its evidence
-status: pending
+status: assigned
 kind: feature
 requirements: ["R-05","R-06","R-01"]
 depends_on: ["T-005","T-008"]
 reads: ["docs/API.md","src/server/runs","src/components/incidents","Project_Blueprint/ui/OpsPilot.html"]
-writes: ["src/app/(console)/incidents/[id]","src/app/api/evidence","src/components/investigation","src/server/auth/guest-seed.ts","content/sample-investigation.json","tests/workbench"]
+writes: ["src/app/(console)/incidents/[id]","src/app/api/evidence","src/components/investigation","src/server/auth/guest-seed.ts","content/sample-investigation.json","tests/workbench","src/server/auth/guest.ts","src/server/evidence","src/components/incidents","tests/incidents","tests/access","tests/detection","scripts/record-sample.mjs"]
 resources: []
-owner: null
-attempt: 0
+owner: impl-T-009-a1
+attempt: 1
 budget: 3
-base: null
+base: d02c1f2
 ---
 # T-009 — Members watch a run and open its evidence
 
@@ -42,3 +42,5 @@ flowchart TD
 Revert the commit. Runs remain available through the API.
 
 ## Evidence
+- Note: 2026-12-27 claimed by impl-T-009-a1 at @d02c1f2 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 T-009 and T-011 in parallel; shared local database without resets, own ports

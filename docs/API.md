@@ -68,6 +68,13 @@ Uploads up to 4 MB pass through the API, because Vercel's default request limit 
 - **Change status:** send `{ "status", "expectedStatus" }`, where `expectedStatus` is the status the person saw. Replies with the incident, without logs and changes. A 409 `state_conflict` carries the same shape in `current`, plus `activeIncident` when reopening is refused because a newer incident is active.
 - **Limit:** after 100 status changes an incident can only be closed; anything else gets 429 without `Retry-After`.
 
+## Operation: list-runs
+
+**Purpose:** the investigations of the workspace, newest first (R-15).
+**Input rules:** optional `status` (`queued`, `running`, `waiting_approval`, `completed`, `failed`, `cancelled`), `limit` and `cursor`. Anything else is refused with 422.
+**Response allowlist:** `{ items, nextCursor }`. Each item has `id`, `status`, `createdAt`, `startedAt`, `finishedAt`, `incident` (`id`, `number`, `title`) and `usage`, as in get-run.
+**Order:** by `createdAt`, then `id`. Runs added while someone pages do not repeat or hide others.
+
 ## Operation: break-shop
 
 Replies 202 with `opened` (whether this call opened the incident), `incident` (`id`, `number`, `service`, `severity`, `rule`, or null when there are not enough errors yet) and `activity`, the latest error lines.

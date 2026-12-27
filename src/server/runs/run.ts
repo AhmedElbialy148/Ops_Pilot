@@ -5,6 +5,7 @@ import type { Notice } from "@/server/agent/events";
 import type { CallStatus, EvidenceKind } from "@/server/agent/store";
 import { pool } from "@/server/db/privileged";
 import { ProblemError } from "@/server/http/problem";
+import { maskJson, maskText } from "@/server/intake/mask";
 import { describeFailure, type Failure } from "./failures";
 
 type Db = Pick<PoolClient, "query">;
@@ -141,6 +142,10 @@ export async function findRun(workspaceId: string, id: string): Promise<Run | nu
     },
     findings: row.findings,
     evidence: row.evidence.map((item: EvidenceItem) => ({ ...item, occurredAt: time(item.occurredAt) })),
-    toolCalls: row.tool_calls.map((call: ToolCall) => ({ ...call, createdAt: time(call.createdAt) })),
+    // Masked when saved, and again here: the model chose these texts.
+    toolCalls: row.tool_calls.map((call: ToolCall) => ({
+      ...call, tool: maskText(call.tool), arguments: maskJson(call.arguments), summary: maskText(call.summary),
+      createdAt: time(call.createdAt),
+    })),
   };
 }

@@ -1,0 +1,53 @@
+/* The list. Its rows look like those of the incident queue. */
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr) 190px 170px;
+  gap: 4px 14px;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.row:hover { background: var(--surface-selected); }
+.incident { display: grid; overflow-wrap: anywhere; }
+.numbers { display: grid; color: var(--text-muted); font-size: 12px; }
+
+/* One run */
+.trace {
+  display: grid;
+  margin: 0;
+  padding: 4px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  font-size: 12px;
+  list-style: none;
+}
+.trace li {
+  display: grid;
+  grid-template-columns: 96px 76px minmax(0, 1fr);
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.trace li:first-child { border-top: 0; }
+.trace time, .took { color: var(--text-muted); }
+.tag { color: var(--text-muted); }
+.trace strong { color: var(--text-strong); }
+.outcome { font-weight: 700; }
+/* Any length, any characters, and its direction must not leak out. */
+.what p { overflow-wrap: anywhere; unicode-bidi: isolate; }
+
+.trace li[data-tone="danger"] :is(.tag, .outcome) { color: var(--danger); }
+.trace li[data-tone="warning"] :is(.tag, .outcome) { color: var(--warning); }
+.trace li[data-tone="success"] :is(.tag, .outcome) { color: var(--success); }
+
+@media (max-width: 1100px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+  .trace { padding: 4px 12px; }
+  .trace li { grid-template-columns: auto minmax(0, 1fr); }
+  .what { grid-column: 1 / -1; }
+}

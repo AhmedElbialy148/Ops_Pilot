@@ -5,7 +5,7 @@ import {
   Annotation, END, messagesStateReducer, START, StateGraph, type BaseCheckpointSaver,
 } from "@langchain/langgraph";
 import { askModel, type ChatModel, type Timing } from "@/server/ai/chat";
-import { maskJson } from "@/server/intake/mask";
+import { maskJson, maskText } from "@/server/intake/mask";
 import type { Emit, Notice } from "./events";
 import { checkFindings, MAX_FINDINGS, outputSchema, type Finding } from "./findings";
 import { addUsage, callsLeft, estimatePrompt, NO_USAGE } from "./limits";
@@ -159,7 +159,7 @@ export function investigationGraph(deps: AgentDeps, checkpointer: BaseCheckpoint
   async function answerCall(
     callKey: string, asked: { name: string; args: unknown }, allowed: ToolName[] | null, first: boolean,
   ): Promise<Call> {
-    const tool = clean(String(asked.name || "unnamed"), 100);
+    const tool = clean(maskText(String(asked.name || "unnamed")), 100);
     const base = { callKey, tool, arguments: cleanJson(maskJson(asked.args ?? {}), 2_000) };
     const deny = async (reason: string) => {
       const call = await store.saveCall({ ...base, attempt: 1, status: "denied", summary: reason, durationMs: 0 });
