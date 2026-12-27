@@ -1,0 +1,255 @@
+# API contract — OpsPilot
+
+Status: draft. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
+Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
+
+## Conventions
+
+| Concern | Decision | Decision ID / reason |
+|---|---|---|
+| Audiences | `/api/...` serves OpsPilot's own screens and ships with them. `/api/ingest/v1/...` is a public contract for connected apps: additive changes only, breaking changes get `/v2` | D-08 |
+| Authentication | Browser: Supabase session cookie. The owner signs in and out through Supabase Auth, so this API has no sign-in operation (D-20). Connected apps: `Authorization: Bearer <project key>` | D-01, D-08 |
+| Cross-site requests | Browser writes must carry this site's `Origin`; otherwise 403 | Cookie authentication |
+| Object authorization | Workspace and role come from the memberships table. Objects in another workspace return 404. Owner-only operations return 403 to guests | QA-01, D-12 |
+| Errors | RFC 9457 `application/problem+json` with a stable `code` | New project |
+| Validation status | 422 with field errors; malformed JSON is 400 | — |
+| Unknown and server-derived input fields | Rejected with 422 (`workspaceId`, `role`, `status` on create, and so on) | Stops client bugs being hidden |
+| Pagination | Cursor; default 50, maximum 100; newest first with `id` as the tie-breaker | — |
+| Repeated writes | Natural keys in place of a header: active run, approval decision, `batchId` | I-04, I-05, I-08 |
+| Concurrent edits | Clients send the `version` or `expectedStatus` they saw; 409 with the current state when outdated | I-11 |
+| Long-running work | 202 with a run resource and an event stream | R-05 |
+| Rate limits | 429 with `Retry-After`. Intake: 60 requests a minute per key | R-13, R-14 |
+| IDs and timestamps | UUIDs; RFC 3339 in UTC | — |
+
+Error codes: `unauthenticated` 401, `workspace_expired` 401, `invalid_key` 401, `forbidden` 403, `ai_not_allowed` 403, `guest_runs_disabled` 403, `not_found` 404, `state_conflict` 409, `already_decided` 409, `approval_expired` 409, `payload_changed` 409, `report_not_ready` 409, `too_large` 413, `validation` 422, `run_limit_reached` 429, `daily_limit_reached` 429, `rate_limited` 429, `provider_unavailable` 503.
+
+## Operations
+
+| Op | R-ID | Method and path | Principal | Object rule | Success | Errors | Effects |
+|---|---|---|---|---|---|---|---|
+| enter-demo | R-01 | `POST /api/session/guest` | anyone | — | 201 | 429 | Anonymous user, workspace, membership, sample data |
+| session | R-01, R-02, R-14 | `GET /api/session` | member | own | 200 | 401 | None. Returns role, expiry and remaining runs |
+| break-shop | R-03 | `POST /api/demo-shop/scenarios/{key}` | member | own demo project | 202 | 404, 429 | Logs, changes, perhaps an incident |
+| list-incidents | R-04 | `GET /api/incidents` | member | own workspace | 200 | 422 | None |
+| get-incident | R-04 | `GET /api/incidents/{id}` | member | own workspace | 200 | 404 | None |
+| change-incident-status | R-04 | `PATCH /api/incidents/{id}` | member | own workspace | 200 | 404, 409, 422 | Status, timeline event |
+| start-run | R-05, R-14 | `POST /api/incidents/{id}/runs` | member | own workspace | 202 new, 200 already active | 403, 404, 422, 429 | Run queued, usage counted |
+| run-events | R-05, R-07 | `GET /api/runs/{id}/events` | member | own workspace | 200 stream | 404 | May continue a stalled run |
+| cancel-run | R-05 | `POST /api/runs/{id}/cancel` | member | own workspace | 200 | 404, 409 | Run cancelled at the next step |
+| ask | R-08 | `POST /api/investigations/{id}/questions` | member | own workspace | 202 | 403, 404, 409, 422, 429 | Follow-up run queued, usage counted |
+| get-run | R-06, R-15 | `GET /api/runs/{id}` | member | own workspace | 200 | 404 | None. Findings, evidence, tool calls, tokens |
+| list-runs | R-15 | `GET /api/runs` | member | own workspace | 200 | 422 | None |
+| get-evidence | R-06 | `GET /api/evidence/{id}` | member | own workspace | 200 | 404 | None |
+| list-approvals | R-09 | `GET /api/approvals` | member | own workspace | 200 | 422 | None |
+| decide | R-09 | `POST /api/approvals/{id}/decision` | member | own workspace | 200 | 404, 409, 422 | Decision and audit saved; run continues |
+| list-tickets | R-10 | `GET /api/tickets` | member | own workspace | 200 | 422 | None |
+| update-ticket | R-10 | `PATCH /api/tickets/{id}` | member | own workspace | 200 | 404, 409, 422 | Title, body, status or position |
+| search-knowledge | R-11, R-14 | `GET /api/knowledge/search?q=` | member | shared library and own documents | 200, with `degraded` when keyword-only | 422 | May call the embedding provider; counted for guests |
+| list-documents | R-11 | `GET /api/documents` | member | shared library and own documents | 200 | — | None |
+| upload-document | R-11 | `POST /api/documents` | owner | own workspace | 202 | 403, 413, 422 | File stored, processing starts |
+| retry-document | R-11 | `POST /api/documents/{id}/retry` | owner | own documents that failed, or have made no progress for 10 minutes | 202 | 403, 404, 409 | Processing starts again |
+| delete-document | R-11 | `DELETE /api/documents/{id}` | owner | own documents | 204 | 403, 404 | File and passages deleted; saved evidence snippets remain |
+| report | R-12 | `GET /api/incidents/{id}/report.md` | member | own workspace | 200 | 404, 409 | None |
+| list-projects | R-13 | `GET /api/projects` | owner | own workspace | 200 | 403 | None |
+| create-project | R-13 | `POST /api/projects` | owner | own workspace | 201 | 403, 422 | Project; key returned once |
+| update-project | R-13 | `PATCH /api/projects/{id}` | owner | own workspace | 200 | 403, 404, 422 | Rule, retention or AI use |
+| rotate-key | R-13 | `POST /api/projects/{id}/key` | owner | own workspace | 201 | 403, 404 | Old key stops working at once |
+| delete-project | R-13 | `DELETE /api/projects/{id}` | owner | own workspace | 204 | 403, 404 | Project and its data deleted |
+| ingest-logs | R-13 | `POST /api/ingest/v1/logs` | project key | that project | 202 | 400, 401, 413, 422, 429 | Logs stored, rule applied |
+| ingest-changes | R-13 | `POST /api/ingest/v1/changes` | project key | that project | 202 | 400, 401, 413, 422, 429 | Change records stored |
+| health | — | `GET /api/health` | anyone | — | 200 | 503 | None |
+
+Uploads up to 4 MB pass through the API, because Vercel's default request limit is 4.5 MB.
+
+## Operation: start-run
+
+**Purpose:** begin an investigation (R-05, R-14).
+**Authorization:** any member, for incidents in their workspace. Guests need live runs enabled and runs left. Real projects need AI use turned on.
+**Input rules:** optional `simulateFailure`: `search_logs`, accepted only for demo projects.
+**Response allowlist:** `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`, `runsLeft`.
+**Effects:** one run row and one usage count, saved together before the reply.
+**Idempotency / concurrency:** at most one active initial run per investigation, including one waiting for approval. A repeat returns that run with 200 and counts nothing.
+
+```http
+POST /api/incidents/8d6e2f0a-3a51-4c52-9d0e-6b1f0c7a1e11/runs HTTP/1.1
+Origin: https://opspilot.example
+```
+
+```http
+HTTP/1.1 202 Accepted
+Location: /api/runs/1b0c5c0e-0e0b-4f0f-8d0a-2f7f6f1f9a10
+
+{ "id": "1b0c5c0e-0e0b-4f0f-8d0a-2f7f6f1f9a10",
+  "incidentId": "8d6e2f0a-3a51-4c52-9d0e-6b1f0c7a1e11",
+  "investigationId": "5f3a7c1e-7f0e-4a39-8a55-0d6f3c2b9e42",
+  "kind": "initial", "status": "queued",
+  "createdAt": "2026-12-27T09:14:03Z", "runsLeft": 2 }
+```
+
+| Case | Status | Code | Example `detail` |
+|---|---|---|---|
+| Not signed in | 401 | `unauthenticated` | Start the demo or sign in. |
+| Another workspace's incident | 404 | `not_found` | Incident not found. |
+| Public live runs are off | 403 | `guest_runs_disabled` | Live runs are off. You can still open the sample investigation. |
+| Real project without AI use | 403 | `ai_not_allowed` | Turn on AI use for this project first. |
+| `simulateFailure` on a real project | 422 | `validation` | Simulated failures work only in the demo shop. |
+| Guest has no runs left | 429 | `run_limit_reached` | You have used all 3 demo runs. |
+| Daily guest limit | 429 | `daily_limit_reached` | Today's demo runs are used up. |
+
+## Operation: run-events
+
+**Purpose:** live, replayable progress (R-05, R-07).
+**Format:** server-sent events. `id` is the event number within the run. The browser reconnects with `Last-Event-ID`, and the stream starts from the next number. It ends when the run finishes or pauses, or after 240 seconds, when the browser reconnects.
+**Event types:** `step_started`, `step_finished`, `tool_started`, `tool_finished`, `tool_denied`, `warning`, `text`, `finding`, `approval_requested`, `ticket_created`, `run_status`.
+
+```text
+id: 7
+event: tool_finished
+data: {"tool":"search_logs","status":"ok","durationMs":184,"summary":"42 matching errors","evidenceIds":["9f1d6c0e-5b0e-4b53-9d0f-0a8f0b7f1c22"]}
+```
+
+A 404 is returned before the stream opens for another workspace's run.
+
+## Operation: decide
+
+**Purpose:** approve or deny one proposal (R-09).
+**Input rules:** `decision`: `approve` or `deny`. `reason`: 3–500 characters, required when denying. `payloadHash`: required; the hash of the proposal that was shown.
+**Response allowlist:** `id`, `status`, `decidedAt`, `reason`.
+**Effects:** decision and audit entry are saved before the reply. The ticket follows shortly after and is announced by `ticket_created`.
+
+```http
+POST /api/approvals/c2b7b1de-6d1c-4b8e-a5b0-93c1c3d8f7aa/decision HTTP/1.1
+Origin: https://opspilot.example
+Content-Type: application/json
+
+{ "decision": "approve", "payloadHash": "sha256:4f1c...9ab2" }
+```
+
+```http
+HTTP/1.1 200 OK
+
+{ "id": "c2b7b1de-6d1c-4b8e-a5b0-93c1c3d8f7aa", "status": "approved",
+  "decidedAt": "2026-12-27T09:20:11Z", "reason": null }
+```
+
+| Case | Status | Code | Example `detail` |
+|---|---|---|---|
+| Not signed in | 401 | `unauthenticated` | Start the demo or sign in. |
+| Another workspace's approval | 404 | `not_found` | Approval not found. |
+| Denied without a reason | 422 | `validation` | Give a reason for denying. |
+| Decided earlier | 409 | `already_decided` | Already approved. |
+| The run was cancelled | 409 | `state_conflict` | This investigation was cancelled. |
+| Older than 24 hours | 409 | `approval_expired` | This request has expired. |
+| Different proposal text | 409 | `payload_changed` | The proposal changed. Review it again. |
+
+## Operation: update-ticket
+
+**Purpose:** edit or move a ticket (R-10).
+**Input rules:** `version` required. Optional `title` (1–200 characters), `body` (up to 20,000), `status` (`open`, `in_progress`, `done`), `beforeId` (the ticket it is placed before, or `null` for the end of the column). `workspaceId`, `approvalId` and `incidentId` are rejected.
+**Response allowlist:** `id`, `number`, `title`, `body`, `status`, `position`, `version`, `incidentId`, `updatedAt`.
+
+```http
+PATCH /api/tickets/77d3f3c5-1c86-4f3c-9d52-4f1b7d0a6e90 HTTP/1.1
+Origin: https://opspilot.example
+Content-Type: application/json
+
+{ "version": 3, "status": "done", "beforeId": null }
+```
+
+```http
+HTTP/1.1 200 OK
+
+{ "id": "77d3f3c5-1c86-4f3c-9d52-4f1b7d0a6e90", "number": 4,
+  "title": "Restore the payment database pool size", "body": "...",
+  "status": "done", "position": 3, "version": 4,
+  "incidentId": "8d6e2f0a-3a51-4c52-9d0e-6b1f0c7a1e11",
+  "updatedAt": "2026-12-27T10:02:40Z" }
+```
+
+| Case | Status | Code | Example `detail` |
+|---|---|---|---|
+| Not signed in | 401 | `unauthenticated` | Start the demo or sign in. |
+| Another workspace's ticket | 404 | `not_found` | Ticket not found. |
+| Outdated `version` | 409 | `state_conflict` | This ticket changed. The latest copy is included. |
+| Unknown status | 422 | `validation` | Status must be open, in_progress or done. |
+
+## Operation: ingest-logs
+
+**Purpose:** receive logs from a connected app (R-13).
+**Authorization:** the key decides the project. A project ID in the body is rejected.
+**Input rules:** `batchId`: 1–100 characters, unique per batch. `logs`: 1–500 items, body up to 1 MB. Each log has `timestamp`, `level` (`debug`, `info`, `warn`, `error`, `fatal`), `service` (1–100), `message` (1–8,000) and optional `attributes` (up to 4 KB).
+**Effects:** recognised secrets are masked, logs are stored and the rule is applied before the reply. Rules count by the time of arrival, so a wrong clock in the app cannot hide a failure. `fatal` counts as an error.
+**Idempotency:** a repeated `batchId` for the same project returns 202 with `duplicate: true` and stores nothing.
+
+```http
+POST /api/ingest/v1/logs HTTP/1.1
+Authorization: Bearer op_live_EXAMPLE
+Content-Type: application/json
+
+{ "batchId": "2026-12-27T09:14:00Z-web-1",
+  "logs": [ { "timestamp": "2026-12-27T09:13:58Z", "level": "error",
+              "service": "checkout", "message": "Payment provider timeout after 5000ms",
+              "attributes": { "requestId": "req_123" } } ] }
+```
+
+```http
+HTTP/1.1 202 Accepted
+
+{ "accepted": 1, "duplicate": false }
+```
+
+| Case | Status | Code | Example `detail` |
+|---|---|---|---|
+| Missing, wrong or revoked key | 401 | `invalid_key` | The project key is not valid. |
+| Too many logs or bytes | 413 | `too_large` | Send at most 500 logs and 1 MB per request. |
+| Invalid log | 422 | `validation` | logs[0].level is not a known level. |
+| Over 60 requests a minute | 429 | `rate_limited` | Try again in 12 seconds. |
+
+The reply never says whether an incident was opened, because a key can write but not read.
+
+## Operation: ingest-changes
+
+**Purpose:** receive change records such as deployments and settings changes (R-13).
+**Authorization:** as for `ingest-logs`.
+**Input rules:** `batchId` as for `ingest-logs`. `changes`: 1–50 items, body up to 256 KB. Each has `timestamp`, `service` (1–100), `kind` (`deploy`, `config`, `migration`, `other`), `reference` (1–200, such as a version or commit), `summary` (1–2,000) and optional `url` (HTTPS, shown as text and never fetched).
+**Effects:** secrets are masked and the changes stored. No rule is applied, so a change never opens an incident.
+**Idempotency:** as for `ingest-logs`; batch IDs are shared between both operations.
+
+```http
+POST /api/ingest/v1/changes HTTP/1.1
+Authorization: Bearer op_live_EXAMPLE
+Content-Type: application/json
+
+{ "batchId": "deploy-1.4.2",
+  "changes": [ { "timestamp": "2026-12-27T09:10:00Z", "service": "checkout",
+                 "kind": "deploy", "reference": "1.4.2",
+                 "summary": "Lower the database pool size" } ] }
+```
+
+```http
+HTTP/1.1 202 Accepted
+
+{ "accepted": 1, "duplicate": false }
+```
+
+Errors are the same as for `ingest-logs`, with the limits above.
+
+## Contract tests
+
+All planned; the commands exist after T-001.
+
+| Test | Proves | Command |
+|---|---|---|
+| Schema | Success and error bodies match the shared schemas | `npm run test:db -- contract` (planned) |
+| Isolation matrix | Every operation above, as another workspace's member, a guest and an expired guest | `npm run test:db -- isolation` (planned) |
+| Server-derived fields | Sending `workspaceId`, `role` or a project ID is refused and stores nothing | `npm run test:db -- contract` (planned) |
+| Pagination | Walking all pages returns each incident once while new ones arrive | `npm run test:db -- incidents` (planned) |
+| Repeats | Double start, double decision and repeated batch each have one effect | `npm run test:db -- runs approvals intake` (planned) |
+
+## Compatibility log
+
+No releases yet.
+
+## Open decisions
+
+None block the contract.

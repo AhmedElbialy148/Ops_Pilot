@@ -1,0 +1,49 @@
+---
+id: T-015
+title: The owner connects a real app and its failures open incidents
+status: pending
+kind: feature
+requirements: ["R-13"]
+depends_on: ["T-004","T-008"]
+reads: ["docs/API.md","docs/adr/ADR-004-push-intake-and-detection.md","docs/spikes/runtime.md"]
+writes: ["supabase/migrations","src/server/projects","src/server/intake","src/app/api/projects","src/app/api/ingest","src/app/(console)/integrations","src/components/integrations","docs/guides/connect-an-app.md","examples/send-logs","tests/intake","src/components/shell/nav.ts"]
+resources: ["db-migrations"]
+owner: null
+attempt: 0
+budget: 3
+base: null
+---
+# T-015 — The owner connects a real app and its failures open incidents
+
+## Outcome
+The owner creates a project, chooses how long its logs are kept (1–30 days), sets the error rule and copies a key shown once. A small, dependency-free example shows how a Node.js app sends its logs in batches without slowing down or failing when OpsPilot is unreachable. Expired logs are removed by an hourly job. AI use for the project stays off until T-016.
+
+The Integrations screen states that an app which sends nothing looks healthy.
+
+```mermaid
+flowchart TD
+  A["Batch with a project key"] --> B{"Key valid, size and rate allowed?"}
+  B -->|"no"| D["401, 413, 422 or 429; nothing stored"]
+  B -->|"yes"| C{"Batch seen before?"}
+  C -->|"yes"| E["202 duplicate; nothing added"]
+  C -->|"no"| F["Secrets masked, logs stored, rule applied"]
+```
+
+## Why it waits
+- T-004: the shared intake function and detection rule.
+- T-008: runs and agent checkpoints, which deleting a project must stop and remove.
+
+## Acceptance
+- [ ] AC-01 R-13 The owner creates a project and sends 10 errors with the example client; "Last log received" updates and one incident opens under that project. Check: `npm run test:e2e -- integrations` (planned)
+- [ ] AC-02 R-13 (negative) Missing, wrong, revoked and rotated-out keys all get the same 401 and store nothing. The key is not in the database, logs or any later API reply. Check: `npm run test:db -- intake` (planned)
+- [ ] AC-03 R-13 (negative) The same batch sent twice at once is stored once. A body with 501 logs or over 1 MB gets 413, one invalid log rejects the whole batch with 422, and the 61st request in a minute gets 429. Check: `npm run test:db -- intake` (planned)
+- [ ] AC-04 R-13 (negative) Creating a project without a retention choice gets 422. A guest gets 403 on every project operation. A key cannot read anything or name another project. Check: `npm run test:db -- projects` (planned)
+- [ ] AC-05 R-13 With 3-day retention, the hourly job removes a log older than 3 days and keeps a newer one, and evidence snapshots remain. Demo shop logs in the owner workspace are removed after 7 days. Check: `npm run test:db -- retention` (planned)
+- [ ] AC-06 R-13 (negative) With OpsPilot unreachable, the example app keeps serving requests, keeps at most 1,000 unsent logs, and drops the oldest with a count. Check: `npm run test -- send-logs` (planned)
+- [ ] AC-07 R-13 A change record sent by the app appears on that project's incident page and to the agent's change tool. Sending the batch twice stores it once, and an unknown `kind` gets 422. Check: `npm run test:db -- intake` (planned)
+- [ ] AC-08 R-13 (negative) Deleting a project, even while one of its runs is active, leaves 0 rows in every project-owned table and 0 agent checkpoints for it (the test lists tables from the database), and the stopped run writes nothing more. Other projects are unchanged. Check: `npm run test:db -- projects` (planned)
+
+## Recovery
+Revoke the project's key to stop intake at once, or revert the commit. Deleting a project removes its logs permanently.
+
+## Evidence

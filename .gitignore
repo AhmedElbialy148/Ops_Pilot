@@ -1,0 +1,26 @@
+# Private working material, not part of the published project
+/.claude/
+/Project_Blueprint/
+
+# Coordination
+/planning/.coordinator.lock
+.tmp-worker/
+
+# Dependencies and builds
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Supabase local state
+supabase/.temp/
+supabase/.branches/

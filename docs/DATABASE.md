@@ -1,0 +1,240 @@
+# Data model — OpsPilot
+
+Status: draft. Engine: Supabase Postgres with `pgvector`. ORM: none; SQL migrations in `supabase/migrations`, generated TypeScript types. Last changed: 2026-12-27.
+Source requirements: [PRD.md](PRD.md). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). Volume assumptions: A-01, A-02 and A-07 in [DISCOVERY.md](DISCOVERY.md).
+
+## Entities and relationships
+
+```mermaid
+erDiagram
+    WORKSPACE ||--o{ MEMBERSHIP : grants
+    WORKSPACE ||--o{ PROJECT : owns
+    PROJECT ||--o{ LOG_EVENT : receives
+    PROJECT ||--o{ CHANGE_EVENT : receives
+    PROJECT ||--o{ INCIDENT : raises
+    INCIDENT ||--o{ INCIDENT_EVENT : records
+    INCIDENT ||--o| INVESTIGATION : has
+    WORKSPACE {
+        uuid id PK
+        text kind
+        timestamptz expires_at
+        int runs_used
+        int embedded_searches_used
+    }
+    MEMBERSHIP {
+        uuid workspace_id PK, FK
+        uuid user_id PK, FK
+        text role
+    }
+    PROJECT {
+        uuid id PK
+        uuid workspace_id FK
+        text kind
+        text key_hash UK
+        int log_retention_days
+        bool ai_allowed
+        text ai_consent_provider
+    }
+    LOG_EVENT {
+        bigint id PK
+        uuid project_id FK
+        text service
+        text level
+        timestamptz received_at
+    }
+    CHANGE_EVENT {
+        bigint id PK
+        uuid project_id FK
+        text reference
+    }
+    INCIDENT {
+        uuid id PK
+        uuid project_id FK
+        text fingerprint
+        text status
+        uuid previous_incident_id FK
+    }
+    INCIDENT_EVENT {
+        uuid incident_id PK, FK
+        int seq PK
+    }
+    INVESTIGATION {
+        uuid id PK
+        uuid incident_id FK, UK
+    }
+```
+
+Key takeaway: everything a guest or app creates hangs from one workspace, so isolation and deletion follow a single key.
+
+```mermaid
+erDiagram
+    INVESTIGATION ||--o{ RUN : has
+    RUN ||--o{ RUN_EVENT : emits
+    RUN ||--o{ TOOL_CALL : makes
+    INVESTIGATION ||--o{ EVIDENCE : collects
+    RUN ||--o{ FINDING : produces
+    RUN ||--o{ ANSWER_EVIDENCE : cites
+    EVIDENCE ||--o{ ANSWER_EVIDENCE : supports
+    FINDING ||--o{ FINDING_EVIDENCE : cites
+    EVIDENCE ||--o{ FINDING_EVIDENCE : supports
+    RUN ||--o| APPROVAL : proposes
+    APPROVAL ||--o| TICKET : creates
+    DOCUMENT ||--o{ PASSAGE : contains
+    RUN {
+        uuid id PK
+        uuid investigation_id FK
+        text kind
+        text question
+        text answer
+        text status
+        int segment
+        timestamptz lease_until
+    }
+    RUN_EVENT {
+        uuid run_id PK, FK
+        int seq PK
+    }
+    TOOL_CALL {
+        uuid id PK
+        uuid run_id FK
+        text call_key
+        int attempt
+    }
+    EVIDENCE {
+        uuid id PK
+        uuid investigation_id FK
+        text locator
+        text snapshot
+    }
+    ANSWER_EVIDENCE {
+        uuid run_id PK, FK
+        uuid evidence_id PK, FK
+    }
+    FINDING {
+        uuid id PK
+        uuid run_id FK
+        text cause_category
+        text component
+        text qualifier
+    }
+    FINDING_EVIDENCE {
+        uuid finding_id PK, FK
+        uuid evidence_id PK, FK
+        text relation
+    }
+    APPROVAL {
+        uuid id PK
+        uuid run_id FK, UK
+        text status
+        text payload_hash
+    }
+    TICKET {
+        uuid id PK
+        uuid approval_id FK, UK
+        text status
+        int version
+    }
+    DOCUMENT {
+        uuid id PK
+        uuid workspace_id FK
+        text status
+    }
+    PASSAGE {
+        uuid id PK
+        uuid document_id FK
+        text locator
+    }
+```
+
+Key takeaway: a ticket can exist only through one approval, and findings and answers can cite only stored evidence.
+
+| Entity | Business key | Tenant scope | Owner (who creates or deletes) | Mutable after creation? | Notes |
+|---|---|---|---|---|---|
+| Workspace | — | itself | Auth creates; cleanup deletes guests | No | `kind`: guest, owner. Guests have `expires_at` |
+| Project | name per workspace | workspace | Auth seeds the demo shop; owner creates real ones | Yes | `kind`: demo, real. Holds the detection threshold and window |
+| Log event, change event | batch ID per project | workspace | Intake | No | Redacted before insert |
+| Incident | number per workspace | workspace | Intake function | Status only | Active statuses: open, investigating. `fingerprint` is the service plus the rule, never the message, so one failure with several messages is one incident |
+| Investigation | incident | workspace | Runs | No | Groups the runs and evidence of one incident |
+| Run | — | workspace | Runs | Status, lease, counters | One LangGraph thread per run. `kind`: initial, follow_up. A follow-up holds its question and answer. Status: queued, running, waiting_approval, completed, failed, cancelled. A `partial` flag marks incomplete evidence |
+| Evidence, finding | — | workspace | Agent | No | Snapshot is copied text, so it survives log expiry |
+| Approval | run | workspace | Agent creates; a person decides | Decision only, once | Status: pending, approved, denied, expired, cancelled. Expiry is applied when the approval is read or decided, and by the hourly job |
+| Ticket | approval | workspace | Agent creates; members edit | Yes | Status: open, in_progress, done. `position` orders each column |
+| Document | — | workspace, or none for the shared sample library | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried |
+| Audit event | — | workspace | All modules | No | Sign-ins, decisions, key changes, denied tools |
+| Guest creation attempt | — | — | Auth | No | Keyed hash of the visitor's address and a time, for the hourly limit |
+| Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces. The per-workspace limits are lifetime counts on the workspace and are deleted with it |
+
+Every workspace-owned table carries `workspace_id`, and child foreign keys include it, so a row cannot point into another workspace. Agent checkpoints live in the `langgraph` schema, which is not exposed through Supabase's API.
+
+## Invariants
+
+| ID | Invariant (R-ID) | Enforcement | Violating example | Error mapping | Test |
+|---|---|---|---|---|---|
+| I-01 | A member sees only their workspace (R-01) | Row-level security on every table; workspace in foreign keys | Guest B selects guest A's incident | 404 | `isolation` (planned) |
+| I-13 | A member cannot write any row directly, even in their own workspace (R-02, R-09, R-14) | No insert, update or delete rights for browser roles; key hashes not readable | Guest extends their own `expires_at` or sets their role to owner | Permission denied | `isolation` (planned) |
+| I-02 | An expired guest has no access (R-14) | Security policies check `expires_at > now()` | Request at 24 h 1 s | 401 | `isolation` (planned) |
+| I-03 | One active incident per project and fingerprint (R-03) | Partial unique index while status is open or investigating; insert or update in one statement | Two batches cross the threshold together | None; the second updates | `detection` (planned) |
+| I-04 | A batch is stored once (R-13) | Unique (project, batch ID), inserted in the same transaction as its logs | App retries after a timeout | 202, same reply | `intake` (planned) |
+| I-05 | One active run of each kind per investigation (R-05) | Partial unique index on investigation and kind while status is queued, running or waiting_approval | Double-clicked Start | 200 with the active run | `runs` (planned) |
+| I-06 | One server advances a run (R-07) | Lease taken by conditional update that raises `segment`; each write checks `segment` | A slow server wakes after its lease expired | None; it stops | `runs` (planned) |
+| I-07 | Findings cite evidence from their own investigation (R-06) | Foreign keys include the investigation | Model invents an evidence ID | Finding dropped | `citations` (planned) |
+| I-08 | A proposal is decided once, before it expires, for the text shown (R-09) | Conditional update on status, expiry, hash and the run still waiting | Approve in two tabs | 409 | `approvals` (planned) |
+| I-09 | One ticket per approved approval (R-09) | Unique `approval_id`; creation requires status approved | Ticket step repeats | None; returns the existing ticket | `approvals` (planned) |
+| I-10 | Guest limits hold under concurrency (R-14) | Conditional counter increments in the same transaction as the new run | Two starts with one run left | 429 | `limits` (planned) |
+| I-11 | A ticket move is based on the current version (R-10) | Conditional update on `version` | Two tabs move one card | 409 | `tickets` (planned) |
+| I-12 | A real project has a chosen retention (R-13) | Check: kind is demo, or retention is between 1 and 30 | Project created without a choice | 422 | `projects` (planned) |
+
+Concurrency timeline for I-03, threshold 10, with 6 errors already stored:
+
+| t | Batch A (5 errors) | Batch B (5 errors) |
+|---|---|---|
+| 1 | Locks the project's row for detection | Waits |
+| 2 | Inserts logs, counts 11, inserts the incident, commits | Waits |
+| 3 | — | Gets the lock, inserts logs, counts 16, finds the active incident, adds a timeline event |
+
+Without the lock, two batches of 2 errors could each count 8 and miss the threshold that they reach together.
+
+Concurrency timeline for I-08:
+
+| t | Tab A | Tab B |
+|---|---|---|
+| 1 | Update to approved where pending: 1 row | Same update waits on the row |
+| 2 | Commits | Re-checks the condition: 0 rows, returns 409 |
+
+## Queries and indexes
+
+| Query | Predicate | Order + limit | Expected rows | Index | measured / assumed |
+|---|---|---|---|---|---|
+| Recent errors for a rule | project, service, level is error or fatal, received since the window start or the last incident's end | — | under 1,000 | (project_id, service, received_at) where level in ('error', 'fatal') | assumed |
+| Log tool and incident logs | project, service, time range | time, limit 200 | 200 | (project_id, service, occurred_at) | assumed |
+| Incident queue | workspace, filters | opened_at desc, id desc, limit 50 | 50 | (workspace_id, opened_at desc, id desc) | assumed |
+| Event stream | run, seq after N | seq | under 200 | primary key | assumed |
+| Ticket board | workspace | status, position, id | under 100 | (workspace_id, status, position) | assumed |
+| Keyword search | shared or own documents, text match | rank, limit 20 | 20 | GIN on the text index column | assumed |
+| Vector search | shared or own documents | distance, limit 20 | 20 | none, exact scan (ADR-003) | assumed |
+| Cleanup | guest and expired | expires_at | under 100 | (expires_at) where kind = 'guest' | assumed |
+
+## Retention and deletion
+
+| Entity | Delete type | Retention | Dependents on delete | Personal data fields |
+|---|---|---|---|---|
+| Guest workspace | Hard | 24 hours (D-07); the hourly job deletes it soon after | All rows cascade. Agent checkpoints and the anonymous user are deleted by the same job | Anonymous user ID |
+| Demo logs in the owner workspace | Hard | 7 days | Evidence snapshots remain | None |
+| Real app logs and changes | Hard | Chosen per project, 1–30 days (D-17) | Evidence snapshots remain until the incident or project is deleted | Possible in log text; recognised secrets are masked |
+| Real project | Hard, by the owner | Until deleted | Logs, incidents, investigations, checkpoints | As above |
+| Guest creation attempts | Hard | 1 hour; older rows are deleted on each new attempt and by the hourly job from T-018 | None | Keyed hash of a network address |
+| Usage counters | None | Kept; one small row per day | None | None |
+
+Supabase backups and AI provider copies are outside this deletion path. The Integrations screen says so before AI use is turned on.
+
+## Migration plan
+
+New database, so each task adds forward-only migrations. All of them share the `db-migrations` resource and run one at a time. After PH-05 launches, each change must stay compatible with the previous app version.
+
+Last reversible step: before the cleanup job is enabled (T-018). After that, deleted guest data cannot be recovered, which is intended.
+
+## Open decisions
+
+| ID | Question | Blocks | Default if unanswered |
+|---|---|---|---|
+| D-17 | Retention for each real app | Creating that project | None; the owner must choose |

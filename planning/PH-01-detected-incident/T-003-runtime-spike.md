@@ -1,0 +1,43 @@
+---
+id: T-003
+title: Decide whether runs can resume on the free hosting setup
+status: pending
+kind: spike
+requirements: ["R-07"]
+depends_on: ["T-001"]
+reads: ["docs/ARCHITECTURE.md"]
+writes: ["spikes/runtime","docs/spikes/runtime.md","docs/adr"]
+resources: []
+owner: null
+attempt: 0
+budget: 3
+base: null
+---
+# T-003 — Decide whether runs can resume on the free hosting setup
+
+## Outcome
+A written answer, with recorded output, to four questions that could change the architecture. Code stays in `spikes/runtime`, with its own `package.json`, and is not shipped. It needs the owner to provide a free Supabase project and a Gemini key; deploying a test page to Vercel needs the owner's go-ahead.
+
+```mermaid
+flowchart TD
+  A["Three-step test graph"] --> B{"Continues after the process is killed, through the pooler?"}
+  B -->|"yes"| C["Keep ADR-001"]
+  B -->|"no"| D{"Works through the session pooler?"}
+  D -->|"yes"| E["Keep ADR-001 and record the connection setting"]
+  D -->|"no"| F["Propose option B, one container"]
+```
+
+## Why it waits
+- T-001: the project toolchain and package versions being tested.
+
+## Acceptance
+- [ ] AC-01 R-07 `docs/spikes/runtime.md` records whether a LangGraph run using `PostgresSaver` in a private schema, through Supabase's transaction pooler, continues after its process is killed in step 2 of 3, and which steps ran again. Check: `node spikes/runtime/resume.mjs` output (planned)
+- [ ] AC-02 R-07 The record covers the case where the process is killed before the first checkpoint is saved. Check: same script (planned)
+- [ ] AC-03 The record lists the Gemini free-tier limits shown in the owner's AI Studio account, the chosen model ID, one successful tool call, the embedding size returned, and the median duration of 10 calls. Check: `node spikes/runtime/gemini.mjs` output (planned)
+- [ ] AC-04 The record states whether guest creation from the server is limited per visitor or shared by everyone, and whether an hourly scheduled job runs on the Supabase Free project and, if a test deployment was allowed, how long `after()` work ran on Vercel. Anything not tested is marked "not tested". Check: recorded query output (planned)
+- [ ] AC-05 ADR-001 is marked accepted, or a replacement ADR is proposed, citing these results.
+
+## Recovery
+Delete `spikes/runtime`. The written record stays.
+
+## Evidence

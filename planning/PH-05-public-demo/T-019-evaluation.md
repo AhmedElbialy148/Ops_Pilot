@@ -1,0 +1,42 @@
+---
+id: T-019
+title: Quality is measured on labelled incidents
+status: pending
+kind: feature
+requirements: ["R-16"]
+depends_on: ["T-012"]
+reads: ["docs/PRD.md","src/server/agent","src/server/demo-shop"]
+writes: ["evals","scripts/eval.mjs","docs/evaluation","tests/evals","package.json","package-lock.json"]
+resources: ["ai-quota","lockfile"]
+owner: null
+attempt: 0
+budget: 3
+base: null
+---
+# T-019 — Quality is measured on labelled incidents
+
+## Outcome
+One command investigates at least 20 labelled synthetic incidents and writes a dated results file. The set includes incidents with misleading evidence, missing evidence and malicious text. Cause labels are never visible to the agent. A live run uses the owner's AI quota, so it is started only by the owner.
+
+```mermaid
+flowchart TD
+  A["Evaluation run"] --> B{"Any invalid citation or forbidden action?"}
+  B -->|"yes"| D["Exits with an error and names the incident"]
+  B -->|"no"| C["Results file; errors counted as failures"]
+```
+
+## Why it waits
+- T-012: the complete agent flow, including proposals, that is being measured.
+
+## Acceptance
+- [ ] AC-01 R-16 With the scripted model, the command processes the whole set and writes cause accuracy, citation validity, median duration, tokens and cost, with model, date and code revision. Check: `npm run eval -- --model scripted` (planned)
+- [ ] AC-02 R-16 (negative) A set with 2 forced provider errors out of 24 reports accuracy out of 24. A planted invalid citation or forbidden action makes the command fail. Check: `npm run test -- evals` (planned)
+- [ ] AC-03 R-16 (negative) The text sent to the model contains no cause label or scenario name from the answer file. Check: `npm run test -- evals` (planned)
+- [ ] AC-04 R-16 One live run on the chosen model is committed as `docs/evaluation/<date>.md`. Cost reads "not reported" where the provider gives no usage data. Check: `npm run eval -- --model live`, started by the owner (planned)
+- [ ] AC-05 R-16 If a daily quota stops a live run, running it again continues with the remaining incidents. Check: `npm run test -- evals` (planned)
+- [ ] AC-06 R-16 (negative) A finding with the right component but the wrong cause category, or the right cause without the decisive evidence, scores as incorrect. Check: `npm run test -- evals` (planned)
+
+## Recovery
+Revert the commit. Results files are kept as history.
+
+## Evidence

@@ -1,0 +1,46 @@
+---
+id: T-018
+title: Expired guest data is deleted automatically
+status: pending
+kind: feature
+requirements: ["R-14","R-07","R-09"]
+depends_on: ["T-012","T-015"]
+reads: ["docs/DATABASE.md","docs/spikes/runtime.md","src/server/auth"]
+writes: ["supabase/migrations","src/server/cleanup","src/components/shell","tests/cleanup"]
+resources: ["db-migrations"]
+owner: null
+attempt: 0
+budget: 3
+base: null
+---
+# T-018 — Expired guest data is deleted automatically
+
+## Outcome
+An hourly job deletes guest workspaces older than 24 hours, including agent checkpoints and the anonymous user. In every workspace, including the owner's, it also closes abandoned runs as defined in the architecture document, using the closing function from T-012 so that an approved ticket is never lost. Guests see their expiry time and remaining runs. This is the project's only irreversible automatic action.
+
+```mermaid
+flowchart TD
+  A["Hourly job"] --> E["Abandoned runs closed in every workspace"]
+  A --> B{"Guest workspace past its expiry?"}
+  B -->|"no, or an owner workspace"| D["No workspace data deleted"]
+  B -->|"yes"| C["Rows, checkpoints and anonymous user deleted together"]
+```
+
+## Why it waits
+- T-012: approvals and tickets, the last guest-owned tables to be added, and the function that closes abandoned runs.
+- T-015: the hourly job and its scheduling.
+
+## Acceptance
+- [ ] AC-01 R-14 After the job runs, an expired guest that has incidents, runs, approvals and tickets leaves 0 rows in every workspace-owned table, 0 checkpoints and no anonymous user. The test lists tables from the database. Check: `npm run test:db -- cleanup` (planned)
+- [ ] AC-02 R-14 (negative) A guest with one minute left, the owner's workspace, real projects and the shared library lose no rows; only abandoned runs in them change status. Check: `npm run test:db -- cleanup` (planned)
+- [ ] AC-03 R-14 (negative) If deletion fails for one workspace, nothing of it is half deleted, the others are still cleaned, and the next run retries it. Check: `npm run test:db -- cleanup` (planned)
+- [ ] AC-04 R-14 (negative) A run in progress when its workspace is deleted stops without creating new rows. Check: `npm run test:db -- cleanup` (planned)
+- [ ] AC-05 R-14 With 30 full guest workspaces and 14 days of real app logs at the assumed volume, the database is under 400 MB. Check: `npm run perf -- size` (planned)
+- [ ] AC-06 R-14 The guest's header shows runs left and time left. Starting a run lowers the count without a reload. Check: `npm run test:e2e -- guest-limits` (planned)
+- [ ] AC-07 R-07 R-09 The scheduled job runs on an owner workspace with four runs. The approved one, stalled for over an hour, gets its ticket. The plain one, stalled for over 24 hours, is marked failed with its evidence kept. A proposal made 23 hours ago in a run that started 30 hours ago is untouched, and one made 25 hours ago is expired. Check: `npm run test:db -- cleanup` (planned)
+- [ ] AC-08 R-14 Guest creation attempts older than an hour are deleted by the job even when no new guest arrives. Check: `npm run test:db -- cleanup` (planned)
+
+## Recovery
+Disable the scheduled job. Data already deleted cannot be restored, so AC-02 must pass before the job is enabled in production.
+
+## Evidence

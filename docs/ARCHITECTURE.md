@@ -1,0 +1,185 @@
+# Architecture — OpsPilot
+
+Requirements: [PRD.md](PRD.md). Decisions: [ADR-001](adr/ADR-001-single-deployment-resumable-runs.md), [ADR-002](adr/ADR-002-approval-boundary.md), [ADR-003](adr/ADR-003-hybrid-search-in-postgres.md), [ADR-004](adr/ADR-004-push-intake-and-detection.md).
+
+## Workload and constraints
+
+| Input | Value | Source or assumption ID |
+|---|---|---|
+| Concurrent guests | 5 | A-01 |
+| Investigations | Up to 50 a day; at most 30 by guests | A-01, D-13 |
+| Log intake | Up to 10,000 lines a day, about 5 MB | A-02 |
+| Knowledge base | Under 5,000 passages | A-07 |
+| Data size | Under 400 MB; does not grow without limit because logs and guest workspaces expire | QA-06, D-07, D-17 |
+| Budget | Free tiers while building; launch model undecided | D-02 |
+| Team | One developer | F-01 |
+| Required stack | Next.js, LangGraph.js, Supabase, one deployment | F-02 |
+| Availability | Best effort. Vercel functions stop at 300 s on the Hobby plan ([limits](https://vercel.com/docs/functions/limitations)). Supabase pauses a Free project after 1 week without activity ([pricing](https://supabase.com/pricing)) | Verified 2026-12-26 |
+
+Requirements most able to break the design: R-07 (a run must survive a stopped server), R-09 (one ticket per approval) and QA-01 (guests isolated from each other and from real app logs).
+
+## Options compared
+
+| Criterion (same workload for all) | A. Next.js on Vercel, runs in resumable segments | B. Next.js in one always-on container | C. Next.js plus a separate worker and queue |
+|---|---|---|---|
+| R-07 interrupted run | Each step is saved in Postgres; a new request continues the run | Same saving needed, because deploys restart the container | Queue redelivers; saving still needed |
+| R-09 one ticket | Unique approval reference in Postgres | Same | Same |
+| QA-01 isolation | Row-level security plus scoped server code | Same | Same, with one more privileged service |
+| When the AI provider is slow | Segment ends near its time budget and continues in the next | Run waits in process | Worker waits |
+| Monthly hosting cost | Free tier | Usually a small paid instance | Paid worker plus queue |
+| Things to operate | One deployment and Supabase | One container and Supabase | Two deployments, a queue and Supabase |
+| Effort to first demo | Lowest | Low, plus container hosting | Highest |
+| Cost of switching away | Low: remove the time budget | Low | Medium |
+| Meets "one deployment" (F-02) | Yes | Yes | **No** |
+
+Decision: option A, recorded in ADR-001. Experiment that could change it: T-003 runs the checkpointer through Supabase's pooler, stops a run mid-way and continues it. If the run cannot continue reliably, or one step regularly takes more than 60 seconds, choose option B.
+
+## Context
+
+```mermaid
+flowchart LR
+  G["Guest or owner (browser)"] -->|"HTTPS, session cookie"| O["OpsPilot (Next.js on Vercel)"]
+  R["Owner's real apps"] -->|"HTTPS, project key: logs and changes"| O
+  O -->|"SQL and auth"| S["Supabase (Postgres, Auth, Storage)"]
+  O -->|"HTTPS: redacted evidence"| M["AI provider (Gemini for now)"]
+```
+
+Key takeaway: other apps push data in; OpsPilot never connects out to them.
+
+## Containers
+
+One deployable (Next.js) and one managed backend (Supabase). Modules inside the deployable:
+
+| Module | Path | Responsibility |
+|---|---|---|
+| Screens | `src/app/(console)`, `src/components` | UI only; calls the API. `/` is the public landing page and `/overview` is the command center |
+| API | `src/app/api` | Authentication, validation, status codes |
+| Auth | `src/server/auth` | Session to user, workspace and role |
+| Intake | `src/server/intake` | Validate, redact and store logs and changes; apply detection rules |
+| Demo shop | `src/server/demo-shop` | Failure scenarios that call Intake |
+| Incidents | `src/server/incidents` | Incident lifecycle and timeline |
+| Knowledge | `src/server/knowledge` | Documents, passages, search |
+| Agent | `src/server/agent` | LangGraph graph, tools, model adapter, tool policy |
+| Runs | `src/server/runs` | Run lifecycle, lease, event log, usage limits |
+| Approvals and tickets | `src/server/approvals`, `src/server/tickets` | Decisions, ticket creation and moves |
+| Reports | `src/server/reports` | Markdown export |
+| Projects | `src/server/projects` | Connected apps, keys, retention, AI consent |
+
+## Ownership
+
+| Data or behavior | Owning module | Others may | Others may not |
+|---|---|---|---|
+| Opening an incident | Intake (database function) | Read | Insert incidents directly |
+| Run status, lease and events | Runs | Read events | Change run status |
+| Evidence and findings | Agent, through validated writes | Read | Edit after saving |
+| Creating a ticket | One database function that requires an approved approval, called by the `create_ticket` step and by cleanup | Move or edit tickets through Tickets | Create tickets |
+| Agent checkpoints | LangGraph, in the private `langgraph` schema | Delete by thread during cleanup | Read or expose through the API |
+
+## Trust boundaries
+
+| Boundary | Who is on each side | How identity is established | What is validated at the boundary |
+|---|---|---|---|
+| Browser → API | Guest or owner; OpsPilot | Supabase session cookie; workspace and role come from the memberships table, never from the request | Input schema, request origin on writes, role, workspace, guest expiry, and guest creation limited per visitor address (stored only as a short-lived hash) |
+| Real app → intake API | Connected app; OpsPilot | Project key, stored only as a hash; it decides the project and workspace | Size and count limits, schema, rate, secret redaction |
+| API → database | OpsPilot; Supabase | Reads use the user's token, so row-level security applies. Browser-held tokens have no direct insert, update or delete rights on any table or file bucket, and cannot read key hashes. All writes go through server code that uses a privileged key and passes an explicit workspace ID | Row-level security, foreign keys that include the workspace |
+| Agent → tools | Model output (untrusted); typed tools | The run's workspace and project are fixed by the server; the model cannot supply them | Tool allowlist, argument schema, result size |
+| Evidence → model | Logs, changes and documents (untrusted); model | — | Marked as quoted data. The safety guarantee comes from what the tools can do, not from the prompt |
+| OpsPilot → AI provider | OpsPilot; Google | Server-only key | Only redacted text. Real projects are refused unless AI use is on (D-18) |
+
+## How a run executes
+
+- Each run has its own LangGraph thread. Its ID is built on the server as `ws:<workspace>/run:<run>`. A follow-up or retry starts a new thread and loads earlier evidence and answers from the database, so it can never continue an older run by mistake. Call and token limits count per run.
+- Starting a run stores it as `queued` and replies at once. Work starts after the response, using Next.js `after()`. That call is best-effort, so nothing depends on it finishing.
+- A server must hold the run's lease to advance it. Each new lease raises the run's `segment` number, and writes carrying an older number are rejected.
+- A segment stops at the next step boundary after 200 seconds, or earlier if the run finishes or pauses. One step may take at most 60 seconds.
+- Any viewer's event stream that finds an active run with no live lease starts the next segment. If nobody is watching, the run waits. The hourly cleanup closes abandoned runs in every workspace: a run whose proposal was approved but has made no progress for 1 hour gets its ticket and is completed; a proposal still unanswered 24 hours after it was made becomes `expired` and its run is completed without a ticket; any other run with no progress for 24 hours is marked failed.
+- Cancelling a run also closes its pending proposal as `cancelled`, in the same transaction. A decision is accepted only while the run is waiting for it.
+- Every progress event is stored with an increasing number. The stream replays from the last number the browser saw.
+- If the run has no saved checkpoint yet, it starts from its original input; otherwise it continues from the checkpoint. A step in progress when a server stops may run again, so every step's writes must be safe to repeat.
+
+Graph steps: `collect` (model and read-only tools, looped with a limit) → `analyse` → `validate_citations` → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions run `collect` → `answer` → `validate_citations` → `finish` and never propose tickets.
+
+## Critical write
+
+```mermaid
+sequenceDiagram
+  participant U as Person
+  participant A as API
+  participant D as Database
+  participant G as Graph
+  G->>D: Save findings, proposal and its hash, then pause
+  U->>A: Approve proposal (hash)
+  A->>D: Set approved only if pending, unexpired, hash matches and run is waiting
+  alt First valid decision
+    D-->>A: Decision saved
+    A-->>U: 200 approved
+    A->>G: Continue the run
+    G->>D: Insert ticket, unique per approval
+    opt Server stops before the step is saved
+      G->>D: Step repeats; insert finds the existing ticket
+    end
+    G-->>U: Ticket link appears in the event stream
+  else Already decided, expired or changed
+    D-->>A: No row updated
+    A-->>U: 409 with the current state; nothing created
+  end
+```
+
+Key takeaway: the decision is durable first, and repeating the ticket step cannot create a second ticket.
+
+## Failure modes
+
+| Failure | How it is detected | What the user sees | Recovery | Owner |
+|---|---|---|---|---|
+| Server stops mid-run (R-07) | Lease expires | "Reconnecting", then progress continues | Next viewer's stream starts a new segment | Runs |
+| Two servers advance one run (R-07) | Old segment number rejected on write | Nothing | The late server stops | Runs |
+| Decision sent twice or late (R-09) | Conditional update changes no row | "Already approved", or expired | None needed | Approvals |
+| Cross-workspace request (QA-01) | No row visible | Not found | None needed | Auth |
+| AI provider quota or outage | 429, 5xx or timeout | Retry notice, then failed run with a Retry button | Two retries with increasing delay; evidence is kept | Agent |
+| One tool keeps failing | Two failed attempts recorded | "Partial evidence" warning | Run continues without it | Agent |
+| Model cites unknown evidence | Citation check | Nothing invalid is shown | One corrected attempt, then the finding is dropped with a notice | Agent |
+| Prompt injection in evidence | Denied tool call recorded | Denied entry in the trace | None needed; tools cannot perform the action | Agent |
+| Embedding service unavailable | Error from adapter | Keyword results with a notice | Retry later | Knowledge |
+| Intake batch retried | Repeated batch ID | Same success reply to the app | None needed | Intake |
+| Real app floods logs | Rate or size limit | 429 or 413 to the app; warning on Integrations | App slows down | Intake |
+| Cleanup does not run | Oldest expired workspace is over 2 hours old | Expired guests are still refused | Run the cleanup function by hand | Runs |
+| Supabase project paused | Database unreachable | Error page with retry | Owner resumes it in the dashboard | Operations |
+
+## Operations
+
+- Environments: local (Supabase in Docker, scripted model) and production (Vercel plus one Supabase Free project). Preview deployments must not use production credentials.
+- Deploy order: database migration first, then the app. Migrations stay compatible with the previous app version, so rolling back means redeploying that version. Guest cleanup is the only irreversible step.
+- Health signals: `GET /api/health` (database reachable), failed-run count, daily usage, oldest expired workspace, last log time for each real app.
+- First check after deploy: enter as a guest, break the shop, see one incident.
+- Public live runs are controlled by `GUEST_RUNS_ENABLED`, off by default (D-02).
+
+## External behaviour the design relies on
+
+| Behaviour | Status |
+|---|---|
+| LangGraph continues a thread with `invoke(null, config)` and raises an error if no checkpoint exists ([docs](https://docs.langchain.com/oss/javascript/langgraph/checkpointers)) | Verified in docs; tested in T-003 |
+| A step containing `interrupt()` restarts from its beginning on resume ([docs](https://docs.langchain.com/oss/javascript/langgraph/interrupts)) | Verified in docs |
+| `PostgresSaver` accepts a custom schema ([reference](https://reference.langchain.com/javascript/langchain-langgraph-checkpoint-postgres/index/PostgresSaver)) | Verified in docs |
+| `PostgresSaver` works through Supabase's transaction pooler, which does not support prepared statements ([docs](https://supabase.com/docs/guides/database/connecting-to-postgres)) | To verify in T-003 |
+| `after()` is best-effort and bounded by the route's time limit ([docs](https://nextjs.org/docs/app/api-reference/functions/after)) | Verified in docs |
+| Anonymous users share the `authenticated` database role, are limited to 30 sign-ins per hour per IP by default, and are not deleted automatically ([docs](https://supabase.com/docs/guides/auth/auth-anonymous)) | Verified in docs |
+| Whether Supabase sees the visitor's address or the server's when the server creates guests. If it is the server's, all visitors share one limit | To verify in T-003 |
+| Gemini free quota for the chosen model; Supabase scheduled jobs on the Free plan | To verify in T-003 |
+| Gemini free tier: content may be used to improve Google products; the paid service is required when serving the EEA, UK or Switzerland ([terms](https://aistudio.google.com/docs/terms)) | Verified; recheck before launch |
+
+## Procedures for implementers
+
+| Procedure | Check it contributes |
+|---|---|
+| `standards/coding-guidelines` | Small, evidenced diffs in every task |
+| `technology/build-nextjs`, `standards/frontend-design` | Server and client boundaries; screen states, keyboard and responsive checks |
+| `technology/build-langgraph` | State channels, pause and resume, repeatable steps, scripted-model tests |
+| `technology/postgresql`, `engineering/database-design` | Constraints, concurrency tests, migration safety |
+| `engineering/api-design`, `standards/api-security`, `standards/problem-details` | Status codes, role and workspace matrix, error format |
+| `standards/client-crud-state` | Board moves, rollback on failure |
+| `standards/observability` | Structured logs without secrets |
+| `engineering/security-review` | Before approving T-002, T-012, T-015, T-016, T-017 and T-018 |
+
+## Related documents
+
+[Database design](DATABASE.md) and [API contract](API.md).
