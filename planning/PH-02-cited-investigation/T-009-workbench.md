@@ -16,7 +16,7 @@ base: null
 # T-009 — Members watch a run and open its evidence
 
 ## Outcome
-On the incident page, a member starts an investigation, watches the step diagram fill in, reads finding cards and opens the exact cited snippet in a side panel. Each new guest workspace also contains one completed sample investigation of a closed incident, labelled as recorded, so the demo has something to show when live runs are off.
+On the incident page, a member starts an investigation, watches the step diagram fill in, reads finding cards and opens the exact cited snippet in a side panel. The existing status button "Start investigating" is renamed to "Mark as investigating", so that it is not mistaken for starting the AI. Each new guest workspace also contains one completed sample investigation of a closed incident, labelled as recorded, so the demo has something to show when live runs are off.
 
 ```mermaid
 flowchart TD

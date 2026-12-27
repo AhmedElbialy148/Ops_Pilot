@@ -1,0 +1,123 @@
+.page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 1150px; }
+
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+
+.columns, .side, .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+
+.heading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--text-strong); font-size: 15px; }
+
+.muted { color: var(--text-muted); font-size: 12px; }
+
+/* Text from a monitored app: any length, any characters, and its direction must not leak out. */
+.outside { overflow-wrap: anywhere; unicode-bidi: isolate; }
+
+.empty { display: grid; gap: 12px; justify-items: start; }
+.empty p { max-width: 70ch; }
+
+.bar { height: 44px; border-radius: var(--radius-small); background: var(--surface-selected); opacity: 0.5; }
+
+/* Queue */
+
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.filter { display: grid; gap: 4px; min-width: 0; color: var(--text-muted); font-size: 12px; }
+.filter select {
+  min-height: 40px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: 13px/1.4 var(--font-mono);
+}
+
+.top, .pages { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; }
+
+.pages:empty { display: none; }
+
+.list { display: grid; margin: 0; padding: 0; list-style: none; }
+.row {
+  position: relative;
+  display: grid;
+  grid-template-areas: "severity what when status";
+  grid-template-columns: 76px minmax(0, 1fr) auto 112px;
+  gap: 4px 14px;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.row:hover { background: var(--surface-selected); }
+.severity { grid-area: severity; }
+.what { grid-area: what; display: grid; overflow-wrap: anywhere; }
+.when { grid-area: when; color: var(--text-muted); font-size: 12px; }
+.status { grid-area: status; justify-self: end; }
+.title { color: var(--text-strong); font-weight: 700; text-decoration: none; }
+.title:hover { text-decoration: underline; }
+/* The whole row opens the incident. */
+.title::after { position: absolute; inset: 0; content: ""; }
+
+/* One incident */
+
+.badges { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+
+.facts { display: grid; gap: 10px; margin: 0; font-size: 13px; }
+.facts dt { color: var(--text-muted); font-size: 12px; }
+.facts dd { margin: 0; }
+
+.actions { display: grid; gap: 10px; }
+.pending { cursor: progress; opacity: 0.55; }
+.close summary {
+  min-height: 40px;
+  padding: 9px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font: 700 13px/1.5 var(--font-mono);
+  cursor: pointer;
+}
+.close summary:hover { background: var(--surface-selected); }
+.close p { margin: 10px 0; font-size: 13px; }
+.news { color: var(--success); font-size: 13px; }
+.error { color: var(--danger); font-size: 13px; }
+
+.timeline { display: grid; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.timeline li { position: relative; padding: 0 0 16px 24px; border-left: 1px solid var(--border-strong); margin-left: 5px; }
+.timeline li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.timeline li::before {
+  position: absolute;
+  top: 6px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+}
+
+.changes { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+
+.logs {
+  max-height: 480px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  font-size: 12px;
+}
+.logs ol { display: grid; gap: 6px; margin: 0; padding: 12px; list-style: none; }
+.logs li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.logs time { color: var(--text-muted); }
+.level { font-weight: 700; }
+.logs li[data-level="error"] .level, .logs li[data-level="fatal"] .level { color: var(--danger); }
+.logs li[data-level="warn"] .level { color: var(--warning); }
+
+@media (min-width: 1000px) {
+  .columns { grid-template-columns: minmax(0, 1fr) 320px; }
+  /* First in the document, because it matters most on a small screen. */
+  .side { grid-row: 1; grid-column: 2; }
+}
+
+@media (max-width: 640px) {
+  .row { grid-template-areas: "what what" "severity status" "when when"; grid-template-columns: auto 1fr; }
+  .status { justify-self: start; }
+  .filters { display: grid; }
+}

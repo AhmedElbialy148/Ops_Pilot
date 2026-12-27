@@ -11,7 +11,7 @@ const test = base.extend<object, { compiled: void }>({
   compiled: [
     async ({}, provide, worker) => {
       const { baseURL } = worker.project.use;
-      for (const path of ["/", "/overview", "/demo-shop", "/api/session/guest"]) await fetch(new URL(path, baseURL));
+      for (const path of ["/", "/overview", "/demo-shop", "/incidents/none", "/api/session/guest"]) await fetch(new URL(path, baseURL));
       await fetch(new URL("/api/demo-shop/scenarios/none", baseURL), { method: "POST" });
       await provide();
     },
@@ -23,7 +23,7 @@ async function openShop(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Try the demo" }).click();
   await expect(page).toHaveURL("/overview");
-  await page.getByRole("link", { name: "Demo shop" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Demo shop" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Demo shop" })).toBeVisible();
 }
 
@@ -66,6 +66,12 @@ test("breaking the payment service shows failing activity and one new incident",
   await payments.getByRole("button", { name: "Send more errors" }).click();
   await expect(status).toContainText("Incident #1 received more errors");
   await expect(page.getByRole("heading", { name: "1 of 5 parts failing" })).toBeVisible();
+
+  // The incident it names is one click away.
+  await status.getByRole("link", { name: "Incident #1" }).click();
+  await expect(page).toHaveURL(/\/incidents\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Repeated errors in payment-service" })).toBeVisible();
+  await expect(page.getByText("Incidents / #1")).toBeVisible();
 });
 
 test("shows progress, and an error that can be retried", async ({ page }, info) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -70,10 +71,9 @@ export function ShopPartCard({ part }: { part: ShopPart }) {
 function describe(incident: ShopIncident | null, breakage?: Breakage) {
   if (!incident) return breakage && <p>The errors were stored. There are not enough yet to open an incident.</p>;
   const news = !breakage ? "is active" : breakage.opened ? "opened" : "received more errors";
-  // Plain text until the incident page exists (T-005). Then this becomes a link to /incidents/{id}.
   return (
     <div className={styles.incident}>
-      <p><strong>Incident #{incident.number}</strong> {news}</p>
+      <p><Link href={`/incidents/${incident.id}`}>Incident #{incident.number}</Link> {news}</p>
       <dl>
         <div><dt>Service</dt><dd>{incident.service}</dd></div>
         <div><dt>Severity</dt><dd>{incident.severity === "critical" ? "Critical" : "High"}</dd></div>

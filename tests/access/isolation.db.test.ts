@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PoolClient } from "pg";
 import { pool } from "@/server/db/privileged";
 import { OTHER_POLICIES, ROWS, WITHOUT_WORKSPACE_ID } from "./fixtures";
-import { current, newGuest, readSession, removeCreatedGuests, type Guest } from "./helpers";
+import { current, HOST, newGuest, readSession, removeCreatedGuests, type Guest } from "./helpers";
 
 vi.mock("next/headers", async () => {
   const { current } = await import("./helpers");
@@ -245,6 +246,41 @@ describe("another guest's workspace", () => {
     await undone(async (db) => expect(await brokenVisibility(db, a, b)).toEqual([]));
     // The same through Supabase's API, for a table every workspace has.
     expect(await visibleRows(a, tables.find((t) => t.name === "projects")!, a.workspaceId)).toBe(1);
+  });
+
+  it("has incidents that look the same as ones that do not exist, on the page and in the API", async () => {
+    const { rows } = await pool().query("select id from public.incidents where workspace_id = $1", [a.workspaceId]);
+    const theirs: string = rows[0].id;
+    const incident = await import("@/app/api/incidents/[id]/route");
+    const { default: IncidentPage } = await import("@/app/(console)/incidents/[id]/page");
+    const url = (id: string) => `https://${HOST}/api/incidents/${encodeURIComponent(id)}`;
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    const get = (id: string) => incident.GET(new Request(url(id)), params(id));
+    const close = (id: string) =>
+      incident.PATCH(new Request(url(id), {
+        method: "PATCH",
+        headers: { host: HOST, origin: `https://${HOST}` },
+        body: JSON.stringify({ status: "closed", expectedStatus: "open" }),
+      }), params(id));
+
+    const before = await snapshot(tables, a.workspaceId);
+    const missing = { status: 404, body: { code: "not_found", detail: "Incident not found." } };
+    for (const id of [theirs, randomUUID(), "not-an-id", "' or 1=1 --"]) {
+      for (const reply of [await get(id), await close(id)]) {
+        expect({ status: reply.status, body: await reply.json() }, id).toMatchObject(missing);
+      }
+      await expect(IncidentPage(params(id)), id).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+    }
+    expect(await snapshot(tables, a.workspaceId)).toEqual(before);
+
+    const { GET: list } = await import("@/app/api/incidents/route");
+    const listed = async () => (await (await list(new Request(`https://${HOST}/api/incidents`))).json()).items.map((item: { id: string }) => item.id);
+    expect(await listed()).not.toContain(theirs);
+    // Its owner does reach it.
+    current.browser = a.browser;
+    expect((await get(theirs)).status).toBe(200);
+    expect(await listed()).toEqual([theirs]);
+    await expect(IncidentPage(params(theirs))).resolves.toBeTruthy();
   });
 
   it("cannot be written on any table", async () => {

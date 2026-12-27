@@ -32,7 +32,7 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | break-shop | R-03 | `POST /api/demo-shop/scenarios/{key}` | member | own demo project | 202 | 404, 429 | Logs, changes, perhaps an incident. At most 10 in 5 minutes, and 100 in a guest workspace's lifetime |
 | list-incidents | R-04 | `GET /api/incidents` | member | own workspace | 200 | 422 | None |
 | get-incident | R-04 | `GET /api/incidents/{id}` | member | own workspace | 200 | 404 | None |
-| change-incident-status | R-04 | `PATCH /api/incidents/{id}` | member | own workspace | 200 | 404, 409, 422 | Status, timeline event |
+| change-incident-status | R-04 | `PATCH /api/incidents/{id}` | member | own workspace | 200 | 404, 409, 422, 429 | Status, timeline event |
 | start-run | R-05, R-14 | `POST /api/incidents/{id}/runs` | member | own workspace | 202 new, 200 already active | 403, 404, 422, 429 | Run queued, usage counted |
 | run-events | R-05, R-07 | `GET /api/runs/{id}/events` | member | own workspace | 200 stream | 404 | May continue a stalled run |
 | cancel-run | R-05 | `POST /api/runs/{id}/cancel` | member | own workspace | 200 | 404, 409 | Run cancelled at the next step |
@@ -60,6 +60,13 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | health | — | `GET /api/health` | anyone | — | 200 | 503 | None |
 
 Uploads up to 4 MB pass through the API, because Vercel's default request limit is 4.5 MB.
+
+## Operations: list-incidents, get-incident, change-incident-status
+
+- **List:** filters `service`, `severity` (`critical`, `high`) and `status`. Replies `{ items, nextCursor }`.
+- **Get:** the incident with `moves` (the statuses it can go to), `previous`, `timeline { items, total }`, `logs { items, truncated }` and `changes { items, truncated }`. The timeline holds the latest 100 entries, logs at most 100 on each side of the opening, and changes at most 50. Long messages are cut and marked `messageCut`.
+- **Change status:** send `{ "status", "expectedStatus" }`, where `expectedStatus` is the status the person saw. Replies with the incident, without logs and changes. A 409 `state_conflict` carries the same shape in `current`, plus `activeIncident` when reopening is refused because a newer incident is active.
+- **Limit:** after 100 status changes an incident can only be closed; anything else gets 429 without `Retry-After`.
 
 ## Operation: start-run
 
