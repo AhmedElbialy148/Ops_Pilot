@@ -13,7 +13,7 @@ import { answer, conclude, done, everything, finding, labelOf, scripted } from "
 import { removeCreatedGuests, type Guest } from "../access/helpers";
 import {
   answerTo, as, asked, decided, expireLease, failure, inOwnProcess, owner, proposalOf, proposed, readRun, received, savedStates, started,
-  stored, ticketsOf, until, visitorOf,
+  stored, ticketsOf, until,
 } from "../runs/helpers";
 import { tracePage } from "../traces/helpers";
 
@@ -37,7 +37,7 @@ async function waiting(member?: Guest) {
 const makeLate = (runId: string) =>
   pool().query("update public.approvals set created_at = now() - interval '25 hours', expires_at = clock_timestamp() where run_id = $1", [runId]);
 /** Tests here run at the same time, so the visitor has to be named. */
-const pageOf = (member: Guest, runId: string) => visitorOf(member, () => tracePage(member, runId));
+const pageOf = (member: Guest, runId: string) => tracePage(member, runId);
 const auditOf = async (member: Guest) =>
   (await pool().query("select actor_id, action, subject_id from public.audit_events where workspace_id = $1 and action like 'approval%'", [member.workspaceId])).rows;
 

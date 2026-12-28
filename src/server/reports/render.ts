@@ -81,7 +81,7 @@ function summary({ run, later, findings, proposal }: ReportData): string[] {
 const shortDecision = ({ status, ticket }: ReportedProposal) =>
   status === "pending" ? "Decision pending."
     : status === "approved" ? (ticket ? `Approved. Ticket ${ticket.number} was created.` : "Approved.")
-    : `${status === "denied" ? "Denied. " : ""}${describeOutcome(status, null)}`;
+    : `${status === "denied" ? "Denied. " : ""}${describeOutcome(status)}`;
 
 /** The latest investigation has no findings, so the report is about an earlier one. */
 function describeLater({ status, partial, notices, createdAt }: NonNullable<ReportData["later"]>, reportedAt: string): string {
@@ -198,11 +198,11 @@ function describeProposal({ status, title, createdAt, expiresAt, decision: made,
   if (status === "pending") {
     return [`**Decision pending.** The ticket was proposed on ${at(createdAt)}. A person can approve or deny it until ${at(expiresAt)}. No ticket exists yet.`, proposed];
   }
-  if (!made) return [`**${status === "expired" ? "Expired" : "Cancelled"}.** ${describeOutcome(status, null)}`, proposed];
+  if (!made) return [`**${status === "expired" ? "Expired" : "Cancelled"}.** ${describeOutcome(status)}`, proposed];
   return [
     `**${status === "approved" ? "Approved" : "Denied"}.** ${made.by} decided this on ${at(made.at)}.`,
     ...(made.reason ? [`**Reason:** ${inline(made.reason, MAX_REASON)}`] : []),
-    ...(status === "denied" ? [describeOutcome(status, null), proposed]
+    ...(status === "denied" ? [describeOutcome(status), proposed]
       : ticket ? [`**Ticket ${ticket.number}:** ${inline(ticket.title, MAX_TITLE)}`]
       : ["The ticket did not exist yet when this report was exported.", proposed]),
   ];

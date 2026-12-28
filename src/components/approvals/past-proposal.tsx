@@ -2,8 +2,8 @@ import { Time } from "@/components/incidents/badges";
 import { Badge } from "@/components/ui/badge";
 import type { Approval } from "@/server/approvals/approval";
 import styles from "./approvals.module.css";
-import { DecisionLine, IncidentLink } from "./proposal-card";
-import { APPROVAL_STATUS, describeOutcome } from "./words";
+import { DecisionLine, IncidentLink, Outcome } from "./proposal-card";
+import { APPROVAL_STATUS } from "./words";
 
 /** A proposal that is settled. Its text is folded, because the list can be long. */
 export function PastProposal({ approval }: { approval: Approval }) {
@@ -15,8 +15,7 @@ export function PastProposal({ approval }: { approval: Approval }) {
       </h3>
       <IncidentLink {...incident} />
       {decision && <DecisionLine status={status} decision={decision} />}
-      {/* The Tickets screen (T-013) can be linked from here, with `ticket`. */}
-      <p>{describeOutcome(status, ticket?.number ?? null)}</p>
+      <p><Outcome status={status} ticket={ticket} /></p>
       <details className={styles.text}>
         <summary>Show the full text</summary>
         <p className={`${styles.body} ${styles.outside}`}>{body}</p>

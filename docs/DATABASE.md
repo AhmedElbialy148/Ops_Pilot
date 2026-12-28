@@ -189,7 +189,7 @@ Every workspace-owned table carries `workspace_id`, and child foreign keys inclu
 | I-08 | A proposal is decided once, before it expires, for the text shown (R-09) | Conditional update on status, expiry, hash and the run still waiting | Approve in two tabs | 409 | `approvals` |
 | I-09 | One ticket per approved approval (R-09) | Unique `approval_id`; only `private.create_ticket` creates one, with the run locked, and it requires status approved | Ticket step repeats | None; returns the existing ticket | `approvals`, `resume` |
 | I-10 | Guest limits hold under concurrency (R-14) | Conditional counter increments in the same transaction as the new run | Two starts with one run left | 429 | `limits` |
-| I-11 | A ticket move is based on the current version (R-10) | Conditional update on `version` | Two tabs move one card | 409 | `tickets` (planned) |
+| I-11 | A ticket move is based on the current version (R-10) | Conditional update on `version` | Two tabs move one card | 409 | `tickets` |
 | I-12 | A real project has a chosen retention (R-13) | Check: kind is demo, or retention is between 1 and 30 | Project created without a choice | 422 | `projects` (planned) |
 
 Concurrency timeline for I-03, threshold 10, with 6 errors already stored:
@@ -202,7 +202,7 @@ Concurrency timeline for I-03, threshold 10, with 6 errors already stored:
 
 Without the lock, two batches of 2 errors could each count 8 and miss the threshold that they reach together.
 
-Lock order for every change to a project's incidents: workspace (shared), project, incident. `private.lock_project` takes the first two, so batches, status changes and deletions cannot deadlock.
+Lock order for every change to a project's incidents: workspace (shared), project, incident. `private.lock_project` takes the first two, so batches, status changes and deletions cannot deadlock. A ticket move takes the workspace (shared), then an advisory lock for the workspace's ticket order, then the ticket. It renumbers only the target column and raises only the moved ticket's version.
 
 `private.lock_run` starts every write for a run. It locks the workspace, the project and the incident (all shared) and then the run; whoever adds evidence then locks the investigation, and whoever decides about a proposal or creates its ticket then locks the approval. So the whole order is workspace, project, incident, run, approval. It returns the run, so that the caller can compare the segment before writing.
 

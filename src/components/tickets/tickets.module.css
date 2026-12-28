@@ -1,0 +1,118 @@
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.top { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; }
+
+.views { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 5px; overflow: hidden; }
+.views a { min-height: 40px; padding: 9px 16px; color: var(--text); font: 700 13px/1.6 var(--font-mono); text-decoration: none; }
+.views a:hover { background: var(--surface-selected); }
+.views a:focus-visible { outline-offset: -3px; }
+.views a[aria-current] { background: var(--surface-selected); color: var(--accent); }
+.views a[aria-disabled] { cursor: progress; }
+
+/* Table */
+
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th { padding: 0 14px 10px 0; color: var(--text-muted); font-size: 12px; font-weight: 500; text-align: left; white-space: nowrap; }
+.table td { padding: 14px 14px 14px 0; border-top: 1px solid var(--border); vertical-align: top; }
+.table th:last-child, .table td:last-child { padding-right: 0; }
+.table tbody tr:hover { background: var(--surface-selected); }
+.table .short { white-space: nowrap; }
+.table a { overflow-wrap: anywhere; }
+.what { width: 60%; }
+
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.name { font-weight: 700; }
+.name a { color: var(--text-strong); text-decoration: none; }
+.name a:hover { text-decoration: underline; }
+
+/* Board */
+
+.board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-content: start;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.column[data-target] { border-color: var(--accent); }
+
+.cards { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 12px; margin: 0; padding: 0; list-style: none; }
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  font-size: 13px;
+  cursor: grab;
+  user-select: none;
+}
+.card[data-held] { z-index: 1; border-color: var(--accent); box-shadow: 0 6px 18px rgb(0 0 0 / 45%); cursor: grabbing; }
+/* The place where the card would go. It takes no room, so that nothing jumps. */
+.card[data-drop]::before, .cards[data-drop]::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: "";
+}
+.card[data-drop]::before { top: -9px; }
+.cards[data-drop]::after { bottom: -9px; }
+
+.controls { display: flex; gap: 8px; }
+/* A finger on the handle drags. Anywhere else it scrolls the page. */
+.handle { min-width: 44px; padding: 10px; cursor: grab; touch-action: none; }
+.handle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.menu { display: flex; flex-wrap: wrap; gap: 8px; }
+.off, .pending { cursor: not-allowed; opacity: 0.55; }
+.pending { cursor: progress; }
+.problem { display: grid; gap: 8px; justify-items: start; color: var(--danger); font-size: 12px; }
+
+/* One ticket */
+
+.body { font-size: 13px; white-space: pre-wrap; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.form label { color: var(--text-strong); font-weight: 700; }
+.form input, .form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  color: var(--text-strong);
+  font: 14px/1.5 var(--font-mono);
+}
+.form textarea { min-height: 260px; resize: vertical; }
+.form [aria-invalid="true"] { border-color: var(--danger-border); }
+.form .actions { margin-top: 4px; }
+.conflict { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--warning-border); border-radius: var(--radius-small); font-size: 13px; }
+.conflict .body { max-height: 300px; overflow-y: auto; padding: 10px; background: var(--surface-sunken); }
+
+@media (min-width: 1000px) {
+  .board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table, .table tbody { display: block; }
+  .table tr { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--border); }
+  .table td { padding: 0; border-top: 0; }
+  .table .what { order: -1; width: 100%; }
+}

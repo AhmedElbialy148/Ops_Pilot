@@ -285,6 +285,46 @@ describe("another guest's workspace", () => {
     await expect(IncidentPage(params(theirs))).resolves.toBeTruthy();
   });
 
+  it("has tickets that look the same as ones that do not exist, and that nobody else can change", async () => {
+    const ticketsOf = async (guest: Guest) => (await pool().query("select id, number from public.tickets where workspace_id = $1", [guest.workspaceId])).rows;
+    const [theirs, mine] = [(await ticketsOf(a))[0], (await ticketsOf(b))[0]];
+    const { PATCH } = await import("@/app/api/tickets/[id]/route");
+    const { GET } = await import("@/app/api/tickets/route");
+    const { default: TicketPage } = await import("@/app/(console)/tickets/[id]/page");
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    const change = (id: string, body: object) =>
+      PATCH(new Request(`https://${HOST}/api/tickets/x`, {
+        method: "PATCH", headers: { host: HOST, origin: `https://${HOST}` }, body: JSON.stringify({ version: 1, ...body }),
+      }), params(id));
+
+    const before = [await snapshot(tables, a.workspaceId), await snapshot(tables, b.workspaceId)];
+    for (const id of [theirs.id, randomUUID(), "not-an-id", "' or 1=1 --", String(mine.number)]) {
+      for (const body of [{ status: "done" }, { title: "Mine now" }, { beforeId: null }]) {
+        const reply = await change(id, body);
+        expect({ status: reply.status, body: await reply.json() }, id).toMatchObject({ status: 404, body: { code: "not_found", detail: "Ticket not found." } });
+      }
+      if (id !== String(mine.number)) await expect(TicketPage(params(id)), id).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+    }
+    // Nor can an own ticket be tied to other work.
+    for (const field of ["approvalId", "workspaceId", "incidentId"]) {
+      const reply = await change(mine.id, { status: "done", [field]: randomUUID() });
+      expect({ status: reply.status, body: await reply.json() }, field).toMatchObject({ status: 422, body: { errors: [{ field }] } });
+    }
+    expect((await change(mine.id, { beforeId: theirs.id })).status).toBe(422);
+    expect([await snapshot(tables, a.workspaceId), await snapshot(tables, b.workspaceId)]).toEqual(before);
+
+    const read = async (query = "") => (await GET(new Request(`https://${HOST}/api/tickets${query}`))).text();
+    for (const query of ["", "?view=board"]) {
+      expect(await read(query)).toContain(mine.id);
+      expect(await read(query)).not.toContain(theirs.id);
+    }
+    // A number in the address means the own ticket. Its owner does reach the other one.
+    await expect(TicketPage(params(String(theirs.number)))).rejects.toMatchObject({ digest: expect.stringContaining(`/tickets/${mine.id}`) });
+    current.browser = a.browser;
+    await expect(TicketPage(params(theirs.id))).resolves.toBeTruthy();
+    expect((await change(theirs.id, { title: "Mine" })).status).toBe(200);
+  });
+
   it("cannot be written on any table", async () => {
     await expectWritesRefused(b, tables, a.workspaceId);
   });

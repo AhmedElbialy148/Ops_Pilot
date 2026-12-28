@@ -139,8 +139,8 @@ function Entry({ entry, finished }: { entry: TraceEntry; finished: boolean }) {
         </>
       );
     case "ticket":
-      // The Tickets screen (T-013) can be linked from here.
-      return <p><Outcome>Ticket #{entry.number} was created</Outcome></p>;
+      // A trace knows only the number, which works in the address too.
+      return <p><Link href={`/tickets/${entry.number}`} prefetch={false}><Outcome>Ticket #{entry.number} was created</Outcome></Link></p>;
     case "status":
       return (
         <>

@@ -9,11 +9,11 @@ export const APPROVAL_STATUS: Record<ApprovalStatus, { label: string; tone: Tone
   cancelled: { label: "Cancelled", tone: "neutral" },
 };
 
-/** What became of a proposal. Empty while it waits. */
-export function describeOutcome(status: ApprovalStatus, ticket: number | null): string {
+/** What became of a proposal that has no ticket, or none yet. Empty while it waits. */
+export function describeOutcome(status: ApprovalStatus): string {
   switch (status) {
     case "pending": return "";
-    case "approved": return ticket === null ? "Creating the ticket…" : `Ticket #${ticket} was created.`;
+    case "approved": return "Creating the ticket…";
     case "denied": return "No ticket was created.";
     case "expired": return "Nobody decided within 24 hours, so no ticket was created.";
     case "cancelled": return "The investigation ended before a decision, so no ticket was created.";

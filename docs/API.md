@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: session, demo shop, incident, run, question, approval, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-28. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop, incident, run, question, approval, ticket, report, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-28. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -43,7 +43,7 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | list-approvals | R-09 | `GET /api/approvals` | member | own workspace | 200 | 422 | None |
 | decide | R-09 | `POST /api/approvals/{id}/decision` | member | own workspace | 200 | 404, 409, 422 | Decision and audit saved; run continues |
 | list-tickets | R-10 | `GET /api/tickets` | member | own workspace | 200 | 422 | None |
-| update-ticket | R-10 | `PATCH /api/tickets/{id}` | member | own workspace | 200 | 404, 409, 422 | Title, body, status or position |
+| update-ticket | R-10 | `PATCH /api/tickets/{id}` | member | own workspace | 200 | 404, 409, 422, 429 | Title, body, status or position |
 | search-knowledge | R-11, R-14 | `GET /api/knowledge/search?q=` | member | shared library and own documents | 200, with `degraded` when keyword-only | 422 | May call the embedding provider; counted for guests |
 | list-documents | R-11 | `GET /api/documents` | member | shared library and own documents | 200 | — | None |
 | upload-document | R-11 | `POST /api/documents` | owner | own workspace | 202 | 403, 413, 422 | File stored, processing starts |
@@ -283,7 +283,16 @@ HTTP/1.1 200 OK
 | Older than 24 hours | 409 | `approval_expired` | This request has expired. |
 | Different proposal text | 409 | `payload_changed` | The proposal changed. Review it again. |
 
+## Operation: list-tickets
+
+**Purpose:** the tickets of the workspace, for the table and the board (R-10).
+**Table:** newest first. Optional `status`, `incident` (ID), `limit` and `cursor`; replies `{ items, nextCursor }`. Each item has `id`, `number`, `title`, `excerpt` (start of the text on one line, at most 160 characters), `status`, `position`, `version`, `createdAt` and `incident` (`id`, `number`, `title`).
+**Board:** `?view=board`, which allows no other parameter, replies `{ columns }` in the order `open`, `in_progress`, `done`. Each has `status`, `total` (all tickets), `items` (the first 100 in stored order) and `nextId` (the first ticket not in `items`, or null).
+
 ## Operation: update-ticket
+
+At least one change is required. The title is trimmed; an empty title or text gets 422. A new status without `beforeId` means the end of that column, and a `beforeId` that is not in the target column gets 422. The reply, and `current` in a 409, also have `beforeId`: the ticket that now follows it, or null. A change that changes nothing keeps the version, and so do other tickets that only shift. Each status change is written to the audit events. After 100 status changes of one ticket, a further one gets 429 without `Retry-After`; the text can still be edited.
+
 
 **Purpose:** edit or move a ticket (R-10).
 **Input rules:** `version` required. Optional `title` (1–200 characters), `body` (up to 20,000), `status` (`open`, `in_progress`, `done`), `beforeId` (the ticket it is placed before, or `null` for the end of the column). `workspaceId`, `approvalId` and `incidentId` are rejected.

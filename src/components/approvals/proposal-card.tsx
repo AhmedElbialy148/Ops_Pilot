@@ -89,8 +89,7 @@ export function ProposalCard({ approval: given, ticket, connection, ended = fals
       {decision && <DecisionLine status={status} decision={decision} />}
       {/* Both always present, so that screen readers announce what appears in them. */}
       <div role="status" className={styles.news}>
-        <p>{pending ? "Saving your decision…" : describeOutcome(status, number)}</p>
-        {/* The Tickets screen (T-013) can be linked from here, with approval.ticket. */}
+        <p>{pending ? "Saving your decision…" : <Outcome status={status} ticket={approval.ticket ?? (number === null ? null : { number })} />}</p>
         {connection && number === null && <p className={styles.warning}>{connection}</p>}
       </div>
       <div role="alert" id={`problem-${id}`} className={styles.error}>
@@ -118,6 +117,12 @@ export function ProposalCard({ approval: given, ticket, connection, ended = fals
 export const IncidentLink = ({ id, number, title }: Approval["incident"]) => (
   <p className={styles.outside}><Link href={`/incidents/${id}`} prefetch={false}>Incident #{number}: {title}</Link></p>
 );
+
+/** What became of a proposal, with a link to its ticket. An event tells only the number, which works in the address too. */
+export function Outcome({ status, ticket }: { status: Approval["status"]; ticket: { id?: string; number: number } | null }) {
+  if (status !== "approved" || !ticket) return describeOutcome(status);
+  return <><Link href={`/tickets/${ticket.id ?? ticket.number}`} prefetch={false}>Ticket #{ticket.number}</Link> was created.</>;
+}
 
 export function DecisionLine({ status, decision }: { status: Approval["status"]; decision: NonNullable<Approval["decision"]> }) {
   const { by, at, reason } = decision;

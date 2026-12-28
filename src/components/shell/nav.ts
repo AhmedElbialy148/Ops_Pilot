@@ -11,6 +11,7 @@ export const NAV: NavItem[] = [
   { label: "Incidents", icon: "⚑", href: "/incidents" },
   { label: "Investigations", icon: "⌕", href: "/investigations" },
   { label: "Approvals", icon: "☑", href: "/approvals" },
+  { label: "Tickets", icon: "▦", href: "/tickets" },
   { label: "Knowledge", icon: "▤", href: "/knowledge" },
   { label: "Demo shop", icon: "◪", href: "/demo-shop" },
   { label: "Integrations (coming soon)", icon: "⌘", ownerOnly: true },
