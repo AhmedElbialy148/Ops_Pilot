@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addRecordedExample } from "@/server/auth/guest-seed";
+import { postgresStore, writeAlone } from "@/server/agent/store";
 import { pool } from "@/server/db/privileged";
 import { SCENARIOS } from "@/server/demo-shop/scenarios";
 import { breakShop } from "@/server/demo-shop/shop";
@@ -10,6 +11,7 @@ import { overview } from "@/server/incidents/overview";
 import { storeBatch } from "@/server/intake/intake";
 import { findRun, latestRun } from "@/server/runs/run";
 import sample from "../../content/sample-investigation.json";
+import { TOOLS, type ToolName } from "@/server/agent/tools";
 import { Browser, current, newAddress, newGuest, readSession, removeCreatedGuests, watchSignups, type Guest } from "./helpers";
 
 vi.mock("next/headers", async () => {
@@ -78,6 +80,48 @@ describe("the recorded example of a new guest", () => {
     expect(new Set(asked)).toEqual(new Set([new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host]));
     expect(await (await readSession()).json()).toMatchObject({ runsLeft: 3 });
     expect(await overview(guest)).toMatchObject({ total: 1, open: 0, investigating: 0, critical: 0, attention: [] });
+  });
+
+  it("is not an earlier incident for the agent, unlike what happened in the shop itself", async () => {
+    const guest = await enter();
+    const [example] = await incidentsOf(guest);
+    const earlier = async (incidentId: string) => {
+      const { rows: [incident] } = await pool().query("select project_id, opened_at from public.incidents where id = $1", [incidentId]);
+      return TOOLS.find_earlier_incidents.run(
+        { workspaceId: guest.workspaceId, projectId: incident.project_id, incidentId, openedAt: incident.opened_at }, {} as never);
+    };
+    const first = (await breakShop(guest.workspaceId, "payment-service")).incident!;
+    expect(await earlier(first.id)).toEqual({ items: [], summary: "No matching earlier incidents." });
+    const second = (await breakShop(guest.workspaceId, "sign-in")).incident!;
+    const { items } = await earlier(second.id);
+    expect(items.map(({ source }) => source)).toEqual([`incident:${first.id}`]);
+    expect(JSON.stringify(items)).not.toContain(example.id);
+  });
+
+  it("names the rows its evidence was copied from, so that a question finds them under the same labels", async () => {
+    const guest = await enter();
+    const [incident] = await incidentsOf(guest);
+    const { rows: [investigation] } = await pool().query("select id, workspace_id from public.investigations where incident_id = $1", [incident.id]);
+    const evidence = async () => (await pool().query(
+      "select id, label, kind, source, locator, snapshot from public.evidence where investigation_id = $1 order by kind, id", [investigation.id])).rows;
+    const before = await evidence();
+    for (const item of before) expect(item.source, item.label).toMatch(item.kind === "passage" ? /^passage:[-0-9a-f]{36}$/ : /^(log|change):\d+$/);
+
+    const { rows: [question] } = await pool().query(
+      "insert into public.runs (workspace_id, investigation_id, kind, question) values ($1, $2, 'follow_up', 'Why?') returning id",
+      [guest.workspaceId, investigation.id]);
+    const store = postgresStore(
+      { id: question.id, workspaceId: guest.workspaceId, investigationId: investigation.id, kind: "follow_up" }, writeAlone(question.id));
+    const scope = { workspaceId: guest.workspaceId, projectId: incident.project_id, incidentId: incident.id, openedAt: incident.opened_at };
+    const calls: [ToolName, object][] = [["search_logs", {}], ["list_changes", {}], ["search_runbooks", { query: "exit code 137" }]];
+    for (const [n, [tool, args]] of calls.entries()) {
+      const { items, summary } = await TOOLS[tool].run(scope, args as never);
+      const known = tool === "search_runbooks" ? items.filter(({ source }) => before.some((item) => item.source === source)) : items;
+      expect(known.length, tool).toBeGreaterThan(0);
+      const saved = await store.saveCall({ callKey: `1.${n}`, attempt: 1, tool, arguments: {}, status: "ok", summary, durationMs: 1 }, known);
+      expect(saved.evidence.map(({ id }) => id).every((id) => before.some((item) => item.id === id)), tool).toBe(true);
+    }
+    expect(await evidence()).toEqual(before);
   });
 
   it("does not keep the same service, or any part of the shop, from opening a new incident", async () => {

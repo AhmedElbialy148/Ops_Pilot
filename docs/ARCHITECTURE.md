@@ -96,6 +96,9 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 - After an unexpected error, the run pauses for 5 seconds and the next segment tries again. After 20 segments it is marked failed, so a run that breaks its server each time does not go on for ever.
 - Cancelling takes effect at once: later writes are refused, and the working server notices when it next renews its lease.
 - Cancelling a run also closes its pending proposal as `cancelled`, in the same transaction. A decision is accepted only while the run is waiting for it.
+- Before each step that sends something to the AI provider, the run checks whether it still may: `aiRefusal()` in `src/server/agent/ai-use.ts`. Turning off live runs for guests, or AI use for a project, ends the run at its next step with that reason, and keeps its evidence. A request that is under way is not interrupted.
+- The current result of an investigation is its latest initial run that has findings, as `src/server/runs/current.ts` says. A later run that fails, is cancelled or finds no cause does not replace it: the incident's page shows it below that run, and questions are answered from it.
+- Each open stream has a row in `run_streams`, which is how several servers share the limit of 3 for each run and 6 for each workspace. The row is valid for 30 seconds and renewed every 10. It is deleted when the stream ends, and expires by itself after a crash. A page whose stream is refused reads the run instead, and tries again after 3 to 30 seconds.
 - Every progress event is stored with an increasing number. The stream replays from the last number the browser saw, then asks the table once a second. A status and its event are stored together, so the stream cannot miss the last one.
 - If the run has no saved checkpoint yet, it starts from its original input; otherwise it continues from the checkpoint. A step in progress when a server stops may run again, so every step's writes must be safe to repeat.
 
@@ -111,7 +114,8 @@ How a question is answered, in `question-graph.ts` and `context.ts`:
 How the agent stays within its bounds, in `src/server/agent`:
 
 - **Repeats:** a step asks the model at most once or runs tools, never both, so a repeated tool step works from saved requests. A tool result is saved with its evidence in one transaction and reused when the step repeats. Labels such as `L3` are given by the database and are unique in the investigation.
-- **Limits:** 12 calls and 150,000 tokens per run, counted in the saved state. Failed attempts count as calls. Two calls and 64,000 tokens are kept back while collecting, so that what was found can still be analysed. A call lost with a stopped server is not counted. Token use is estimated before each call, so the last one can end slightly above the limit.
+- **Limits:** 12 calls and 150,000 tokens per run, counted in the saved state. Failed attempts count as calls, and with the estimate of their prompt. Two calls and 64,000 tokens are kept back while collecting, so that what was found can still be analysed. A call lost with a stopped server is not counted. Token use is estimated before each call, so the last one can end slightly above the limit.
+- **Empty replies:** a reply that is empty, was cut off, or lacks a required tool call is never taken for an answer. It is asked for again within the same attempts, and then the run fails. While collecting, once a search has worked or a question has earlier evidence, the run goes on to the analysis instead: an empty reply that ended normally is the end of collecting, and any other one marks the result as partial. A reply that the provider blocked for its content fails the run at once. An investigation in which no search worked says so.
 - **Time:** a request to the model gets 3 attempts of 16 seconds, and a tool 2 attempts of 6 seconds with at most 4 calls in a turn. Both stay under 60 seconds.
 - **Writes:** the caller supplies the function through which every write runs, and the one that stores events. When either fails because another server took over, the step's state is not saved.
 
@@ -151,7 +155,7 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Two servers advance one run (R-07) | Old segment number rejected on write | Nothing | The late server stops | Runs |
 | Decision sent twice or late (R-09) | Conditional update changes no row | "Already approved", or expired | None needed | Approvals |
 | Cross-workspace request (QA-01) | No row visible | Not found | None needed | Auth |
-| AI provider quota or outage | 429, 5xx or timeout | Failed run with the reason and a Retry button | Two retries with increasing delay; evidence is kept, and a guest gets the run back | Agent |
+| AI provider quota or outage, or replies without content | 429, 5xx, timeout, or the check of the reply | Failed run with the reason and a Retry button | Two retries with increasing delay; evidence is kept, and a guest gets the run back | Agent |
 | One tool keeps failing | Two failed attempts recorded | "Partial evidence" warning | Run continues without it | Agent |
 | Model cites unknown evidence | Citation check | Nothing invalid is shown | One corrected attempt, then the finding or answer is dropped with a notice | Agent |
 | Prompt injection in evidence | Denied tool call recorded | Denied entry in the trace | None needed; tools cannot perform the action | Agent |

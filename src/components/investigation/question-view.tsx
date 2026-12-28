@@ -29,7 +29,7 @@ type Props = {
 export function QuestionView({ question, number, onEnd, askAgain }: Props) {
   const { id } = question;
   const router = useRouter();
-  const { progress, result, status, ended, reconnecting, unread, readAgain, refresh } = useRun(question);
+  const { progress, result, status, ended, waiting, unread, readAgain, refresh } = useRun(question);
   const [open, setOpen] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const cancelFocused = useRef(false);
@@ -57,7 +57,7 @@ export function QuestionView({ question, number, onEnd, askAgain }: Props) {
       <p className={`${styles.asked} ${styles.outside}`}>{question.question}</p>
       <div role="status" className={styles.news}>
         {!ended && (wasActive || !answer) && <p>{unread ? "The question has ended." : describeState(status, progress, result)}</p>}
-        {reconnecting && <p className={styles.warning}>Connection lost. Reconnecting…</p>}
+        {waiting && <p className={styles.warning}>{waiting}</p>}
       </div>
       <Problem error={ended ?? undefined} ended={ended !== null} />
       {unread && (

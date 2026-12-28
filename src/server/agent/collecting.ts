@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { Annotation, messagesStateReducer } from "@langchain/langgraph";
-import { askModel, type ChatModel, type Timing } from "@/server/ai/chat";
+import { askModel, ChatError, type ChatModel, type Timing } from "@/server/ai/chat";
 import { maskJson, maskText } from "@/server/intake/mask";
 import type { Emit, Notice } from "./events";
 import { addUsage, callsLeft, estimatePrompt, NO_USAGE } from "./limits";
@@ -13,6 +13,8 @@ import { describeTool, TOOL_NAMES, type Toolbox, type ToolName, type ToolResult,
 
 // The part that investigations and questions share: how steps are reported, and how evidence is collected.
 
+/** Steps that send something to the AI provider. A runbook search sends its query, to compare it by meaning. */
+const USES_AI: readonly string[] = ["collect", "use_tools", "analyse", "answer"];
 const CALLS_PER_TURN = 4;
 const TOOL_ATTEMPTS = 2;
 /** With four calls and two attempts each, a step stays under 60 seconds. */
@@ -24,6 +26,8 @@ export type AgentDeps = {
   tools: Toolbox;
   model: ChatModel;
   emit: Emit;
+  /** Fails when the run may not use the AI provider any more. Asked before each step in USES_AI. */
+  requireAi: () => Promise<void>;
   signal?: AbortSignal;
   /** The first attempt of this tool's first call fails, so that visitors can watch the retry. */
   simulateFailure?: ToolName;
@@ -63,6 +67,11 @@ export const LIMIT_NOTICE: Notice = {
   message: "The investigation reached its limit for AI use. The result is based on the evidence gathered until then.",
 };
 
+const ENDED_NOTICE: Notice = {
+  code: "collecting_ended",
+  message: "The AI stopped answering while it collected evidence. The result is based on what was there until then.",
+};
+
 /** The same notice is worth showing only once. */
 export const withNotice = (notices: Notice[], ...added: Notice[]) =>
   added.reduce((list, notice) => (list.some((one) => one.message === notice.message) ? list : [...list, notice]), notices);
@@ -84,6 +93,7 @@ export function collectingSteps(deps: AgentDeps, { prompt: instructions, mustSea
 
   /** Reports the step, and any notice it adds. */
   const step = <State extends CollectingState>(name: string, work: (state: State) => Promise<StepResult<State>>) => async (state: State) => {
+    if (USES_AI.includes(name)) await deps.requireAi();
     const key = `step:${state.steps + 1}`;
     await emit({ key: `${key}:started`, type: "step_started", data: { step: name } });
     const { update, summary } = await work(state);
@@ -105,12 +115,26 @@ export function collectingSteps(deps: AgentDeps, { prompt: instructions, mustSea
         ? { update: { partial: true, notices: withNotice(state.notices, LIMIT_NOTICE) }, summary: "Stopped at the limit." }
         : { update: {}, summary: "No tool is available any more." };
     }
-    const reply = await askModel(deps.model, { messages, tools, mustUseTool: mustSearch && state.turns === 0 }, { ...deps, attempts });
+    // With something to work from, a model that says nothing more does not cost the run. A question has the earlier evidence.
+    const mayEnd = hasSearched(state) || (!mustSearch && (await store.evidence()).length > 0);
+    const request = { messages, tools, mustUseTool: mustSearch && state.turns === 0, mayBeEmpty: mayEnd };
+    let reply;
+    try {
+      reply = await askModel(deps.model, request, { ...deps, attempts });
+    } catch (error) {
+      if (!mayEnd || !(error instanceof ChatError) || error.code !== "invalid_reply") throw error;
+      return {
+        update: { usage: addUsage(state.usage, error, prompt, null), partial: true, notices: withNotice(state.notices, ENDED_NOTICE) },
+        summary: "Ended early, without a usable answer from the AI.",
+      };
+    }
     const message = identified(reply.message, state.turns + 1, state.messages);
     const count = message.tool_calls?.length ?? 0;
     return {
-      update: { messages: [message], turns: state.turns + 1, usage: addUsage(state.usage, reply, prompt) },
-      summary: count ? `Asked for ${count} ${count === 1 ? "search" : "searches"}.` : "Has enough evidence.",
+      update: { messages: [message], turns: state.turns + 1, usage: addUsage(state.usage, reply, prompt, reply) },
+      summary: count ? `Asked for ${count} ${count === 1 ? "search" : "searches"}.`
+        : mustSearch && !hasSearched(state) ? "Ended without evidence."
+        : "Has enough evidence.",
     };
   }
 
@@ -219,6 +243,10 @@ export function wantsTools({ messages }: Pick<CollectingState, "messages">): boo
   const last = messages.at(-1);
   return AIMessage.isInstance(last) && Boolean(last.tool_calls?.length);
 }
+
+/** Whether any search worked, also one that found nothing. */
+export const hasSearched = ({ messages }: Pick<CollectingState, "messages">): boolean =>
+  messages.some((message) => ToolMessage.isInstance(message) && message.status === "success");
 
 /** Whether the call at `index` of the latest turn is the first of its tool in this run. */
 function isFirst({ messages }: CollectingState, index: number): boolean {

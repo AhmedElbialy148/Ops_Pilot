@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LoadedRun, RunEvent, RunResult } from "@/server/evidence/workbench";
 import type { RunStatus } from "@/server/runs/run";
 import { mergeEvents, readProgress } from "./progress";
@@ -8,7 +8,9 @@ import { mergeEvents, readProgress } from "./progress";
 const EVENT_TYPES = [
   "step_started", "step_finished", "tool_started", "tool_finished", "tool_denied", "warning", "finding", "run_status",
 ];
+/** After a refused stream, doubled each time. The server's limit on open streams asks for 30 seconds at most. */
 const RETRY_MS = 3_000;
+const MAX_RETRY_MS = 30_000;
 
 export const isActive = (status: RunStatus) => status === "queued" || status === "running";
 
@@ -31,7 +33,9 @@ export function useRun(loaded: LoadedRun) {
   const { id, kind } = loaded;
   const [live, setLive] = useState<RunEvent[]>([]);
   const [fetched, setFetched] = useState<RunResult | null>(null);
-  const [lost, setLost] = useState(false);
+  /** "refused": the server answers, but gives no stream, such as when too many pages are open. */
+  const [lost, setLost] = useState<"connection" | "refused" | null>(null);
+  const refusals = useRef(0);
   /** Why nothing more can be shown, such as an expired demo. */
   const [ended, setEnded] = useState<string | null>(null);
   const [unread, setUnread] = useState(false);
@@ -54,15 +58,20 @@ export function useRun(loaded: LoadedRun) {
     const source = new EventSource(`/api/runs/${id}/events`);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let left = false;
-    const again = () => {
-      if (!left) timer = setTimeout(() => setAttempt((count) => count + 1), RETRY_MS);
+    const again = (why: "connection" | "refused") => {
+      if (left) return;
+      setLost(why);
+      timer = setTimeout(() => setAttempt((count) => count + 1), Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** refusals.current++));
     };
-    source.onopen = () => setLost(false);
+    source.onopen = () => {
+      refusals.current = 0;
+      setLost(null);
+    };
     source.onerror = () => {
-      setLost(true);
       // The browser reconnects by itself, except after a reply that is not a stream: nothing left, or refused.
-      if (source.readyState !== EventSource.CLOSED) return;
-      readRun(id).then((read) => keep(read) || again()).catch(again);
+      if (source.readyState !== EventSource.CLOSED) return setLost("connection");
+      // The run itself is still readable, so its end is noticed without a stream.
+      readRun(id).then((read) => keep(read) || again("refused")).catch(() => again("connection"));
     };
     for (const type of EVENT_TYPES) {
       source.addEventListener(type, ({ lastEventId, data }: MessageEvent<string>) => {
@@ -85,7 +94,10 @@ export function useRun(loaded: LoadedRun) {
 
   return {
     progress, result, status, ended,
-    reconnecting: listening && lost,
+    /** What to say while no events arrive. */
+    waiting: !listening || !lost ? null
+      : lost === "refused" ? "Live progress is paused. Reconnecting…"
+      : "Connection lost. Reconnecting…",
     /** The run is over, but its result could not be read. */
     unread: unread && !result && ended === null,
     readAgain: () => setUnread(false),

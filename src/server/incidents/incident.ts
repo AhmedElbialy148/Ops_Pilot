@@ -4,6 +4,7 @@ import { z } from "zod";
 import { pool } from "@/server/db/privileged";
 import { ProblemError } from "@/server/http/problem";
 import { describeRule } from "@/server/intake/intake";
+import { isAround, momentOf } from "./around";
 import { MOVES, type Severity, type Status, type Viewer } from "./vocabulary";
 
 type Db = Pick<PoolClient, "query">;
@@ -121,44 +122,46 @@ export function toEvent(row: EventRow, viewer: Viewer): IncidentEvent {
 
 /**
  * Logs of the failing service and changes anywhere in the project, from around the time the incident opened.
- * Goes by the app's own clock. All of it is text from outside: show it, never interpret it.
+ * isAround() says what belongs to that time. All of it is text from outside: show it, never interpret it.
  */
 export async function incidentEvidence({ workspaceId }: Viewer, id: string): Promise<Evidence> {
+  const logRange = ["i.opened_at - make_interval(mins => greatest(30, i.window_minutes))", "i.opened_at + interval '30 minutes'"] as const;
   const logsOn = (after: boolean) => `
     (select l.*, ${after} as after
      from public.incidents i cross join lateral (
-       select l.id, l.occurred_at, l.level, left(l.message, ${MAX_MESSAGE}) as message,
+       select l.id, l.occurred_at, ${momentOf("l", ...logRange)} as moment, l.level, left(l.message, ${MAX_MESSAGE}) as message,
               length(l.message) > ${MAX_MESSAGE} as cut
        from public.log_events l
        where l.workspace_id = i.workspace_id and l.project_id = i.project_id and l.service = i.service
-         and ${after
-           ? "l.occurred_at > i.opened_at and l.occurred_at <= i.opened_at + interval '30 minutes'"
-           : "l.occurred_at <= i.opened_at and l.occurred_at >= i.opened_at - make_interval(mins => greatest(30, i.window_minutes))"}
-       order by l.occurred_at ${after ? "" : "desc"}, l.id ${after ? "" : "desc"} limit ${MAX_LOGS + 1}) l
+         and ${isAround("l", ...logRange)} and ${momentOf("l", ...logRange)} ${after ? ">" : "<="} i.opened_at
+       order by moment ${after ? "" : "desc"}, l.id ${after ? "" : "desc"} limit ${MAX_LOGS + 1}) l
      where i.workspace_id = $1 and i.id = $2)`;
+  const changeRange = ["i.opened_at - interval '24 hours'", "i.opened_at + interval '30 minutes'"] as const;
   const [logs, changes] = await Promise.all([
-    pool().query(`${logsOn(false)} union all ${logsOn(true)} order by occurred_at, id`, [workspaceId, id]),
+    pool().query(`${logsOn(false)} union all ${logsOn(true)} order by moment, id`, [workspaceId, id]),
     pool().query(
       `select c.id, c.occurred_at, c.service, c.kind, c.reference, c.summary, c.url
        from public.incidents i join public.change_events c
          on c.workspace_id = i.workspace_id and c.project_id = i.project_id
-         and c.occurred_at between i.opened_at - interval '24 hours' and i.opened_at + interval '30 minutes'
+         and ${isAround("c", ...changeRange)}
        where i.workspace_id = $1 and i.id = $2
-       order by c.occurred_at desc, c.id desc limit ${MAX_CHANGES + 1}`,
+       order by ${momentOf("c", ...changeRange)} desc, c.id desc limit ${MAX_CHANGES + 1}`,
       [workspaceId, id],
     ),
   ]);
+  // Chosen by the moment, shown by the app's own time. Sorting keeps the order of equal times.
+  const byTime = (a: { occurred_at: Date }, b: { occurred_at: Date }) => a.occurred_at.getTime() - b.occurred_at.getTime();
   const before = logs.rows.filter((row) => !row.after);
   const after = logs.rows.filter((row) => row.after);
   return {
     logs: {
-      items: [...before.slice(-MAX_LOGS), ...after.slice(0, MAX_LOGS)].map((row) => ({
+      items: [...before.slice(-MAX_LOGS), ...after.slice(0, MAX_LOGS)].sort(byTime).map((row) => ({
         id: row.id, at: row.occurred_at.toISOString(), level: row.level, message: row.message, messageCut: row.cut,
       })),
       truncated: before.length > MAX_LOGS || after.length > MAX_LOGS,
     },
     changes: {
-      items: changes.rows.slice(0, MAX_CHANGES).map(({ occurred_at, ...change }) => ({
+      items: changes.rows.slice(0, MAX_CHANGES).sort((a, b) => byTime(b, a)).map(({ occurred_at, ...change }) => ({
         ...change, at: occurred_at.toISOString(),
       })),
       truncated: changes.rows.length > MAX_CHANGES,

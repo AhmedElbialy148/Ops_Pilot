@@ -41,6 +41,7 @@ flowchart TD
 - [ ] AC-08 R-09 After an approval, the server stops and nobody opens the run. The closing function used by the hourly job creates the ticket and completes the run. Check: `npm run test:db -- approvals` (planned)
 - [ ] AC-09 R-09 While the proposal waits, a follow-up question is answered and the proposal can still be approved, including while that answer is being written. Check: `npm run test:db -- approvals` (planned)
 - [ ] AC-10 R-09 The tests for isolation and direct writes cover the approvals and tickets tables, and deleting an incident's project leaves no approval or ticket behind. Check: `npm run test:db -- isolation` (planned)
+- [ ] AC-11 R-09 The browser follows a run through its pause without a reload: the stream shows `waiting_approval`, then `running` after the decision, then `completed`, each once and in order. The page stops showing the paused state. The approval step runs once for each time the run continues, and never loops while it waits. Check: `npm run test:db -- approvals` and `npm run test:e2e -- approvals` (planned)
 
 ## Recovery
 Revert the commit. Paused runs can be marked failed, and created tickets remain valid.

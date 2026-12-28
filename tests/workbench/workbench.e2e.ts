@@ -348,6 +348,55 @@ test("partial evidence and missing runbooks are named, and another try is offere
   await page.screenshot({ path: info.outputPath("partial.png"), fullPage: true });
 });
 
+test("an investigation in which no search worked does not claim that it found no cause", async ({ page, db }) => {
+  const incidentId = await openIncident(page);
+  const run = await heldRun(db, incidentId);
+  await run.end("completed", { partial: true, notices: [{ code: "nothing_searched", message: "No search worked, so nothing is known about the cause." }] });
+  await page.reload();
+  await expect(news(page)).toHaveText("Nothing could be searched.");
+  await expect(panel(page)).toContainText("No search worked, so nothing is known about the cause.");
+  await expect(panel(page)).not.toContainText("No cause was found");
+  await expect(panel(page).getByRole("button", { name: "Investigate again" })).toBeVisible();
+});
+
+test("findings stay on the page while a new investigation runs, and after it failed", async ({ page, db }, info) => {
+  const incidentId = await openIncident(page);
+  const first = await heldRun(db, incidentId);
+  await first.find({ title: "The first cause", explanation: "So it is.", supporting: "the exact text", contradicting: "other text" });
+  const missing = { code: "tool_failed", message: "Partial evidence: list_changes failed twice, so its results are missing." };
+  await first.end("completed", { partial: true, notices: [missing] });
+  await page.reload();
+  const earlier = page.getByRole("region", { name: "Findings of an earlier investigation" });
+  await expect(panel(page).getByRole("article")).toContainText("The first cause");
+  await expect(earlier).toHaveCount(0);
+
+  const second = await heldRun(db, incidentId);
+  await second.step("collect");
+  await page.reload();
+  await expect(heading(page)).toHaveText(/Running/);
+  await expect(panel(page).getByRole("article")).toHaveCount(0);
+  await expect(earlier.getByRole("article")).toContainText("The first cause");
+  await expect(earlier).toContainText("the check of recent changes failed twice");
+
+  await second.end("failed", { failure: { code: "provider_overloaded", message: "The AI provider is overloaded." } });
+  await expect(heading(page)).toHaveText(/Failed/);
+  await page.reload();
+  await expect(panel(page)).toContainText("The AI provider is overloaded.");
+  await expect(earlier.getByRole("article")).toHaveCount(1);
+  await earlier.getByRole("list", { name: "Supporting evidence" }).getByRole("button").click();
+  await expect(page.getByRole("dialog").getByRole("region", { name: "Saved text" })).toHaveText("the exact text", { timeout: 15_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Questions" }).getByRole("button", { name: "Ask", exact: true })).toBeVisible();
+  await expectUsable(page);
+  await page.screenshot({ path: info.outputPath("earlier.png"), fullPage: true });
+
+  // Findings of its own take their place, without a reload.
+  await panel(page).getByRole("button", { name: "Try again" }).click();
+  await expect(heading(page)).toHaveText(/Finished/, { timeout: 30_000 });
+  await expect(panel(page).getByRole("article")).toHaveCount(1);
+  await expect(earlier).toHaveCount(0);
+});
+
 test("a run can be cancelled, and started again", async ({ page, db }) => {
   const incidentId = await openIncident(page);
   const run = await heldRun(db, incidentId);
@@ -386,6 +435,35 @@ test("a lost connection is shown, and the run is picked up again by itself", asy
   await run.end("cancelled");
   await expect(heading(page)).toHaveText(/Cancelled/, { timeout: 20_000 });
   await expect(news(page)).not.toContainText("Reconnecting");
+});
+
+test("a page that gets no stream, because too many are open, stays calm and picks the run up later", async ({ page, db }, info) => {
+  const incidentId = await openIncident(page);
+  const run = await heldRun(db, incidentId);
+  await run.step("collect");
+  // Three pages on a server that never gives their places back.
+  await db.query(
+    `insert into public.run_streams (workspace_id, run_id, expires_at)
+     select $1, $2, now() + interval '1 hour' from generate_series(1, 3)`, [run.workspaceId, run.id]);
+  const replies: number[] = [];
+  page.on("response", (reply) => {
+    if (reply.url().endsWith("/events")) replies.push(reply.status());
+  });
+  await page.reload();
+  await expect(news(page)).toContainText("Live progress is paused. Reconnecting…");
+  await expect(news(page)).toContainText("Step 1 of 4: Collect evidence");
+  await expectUsable(page);
+  await page.screenshot({ path: info.outputPath("paused.png"), fullPage: true });
+  await page.waitForTimeout(8_000);
+  // At once, after 3 seconds, and after 6 more.
+  expect(replies.length).toBeLessThanOrEqual(3);
+  expect(new Set(replies)).toEqual(new Set([429]));
+
+  await db.query("delete from public.run_streams where run_id = $1", [run.id]);
+  await run.step("analyse");
+  await expect(news(page)).toHaveText("Step 2 of 4: Analyse", { timeout: 25_000 });
+  await run.end("cancelled");
+  await expect(heading(page)).toHaveText(/Cancelled/);
 });
 
 test("a demo that ends during a run leads back to the start", async ({ page, db }) => {

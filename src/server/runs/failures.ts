@@ -15,12 +15,14 @@ const FAILURES: Record<FailureCode, string> = {
   provider_no_key: "The AI provider is not set up.",
   run_not_found: "The incident of this investigation no longer exists.",
   ai_not_allowed: "AI use was turned off for this project.",
+  guest_runs_disabled: "Live runs were turned off for guests before this one had ended.",
   internal: "Something went wrong in OpsPilot. Try again.",
 };
 
-/** The provider's fault, not the guest's, so the run is not held against their workspace. */
+/** Not the guest's fault, so the run is not held against their workspace. */
 const GIVEN_BACK: readonly string[] = [
-  "provider_rate_limited", "provider_overloaded", "provider_timeout", "provider_network", "provider_no_key",
+  "provider_rate_limited", "provider_overloaded", "provider_timeout", "provider_network", "provider_invalid_reply", "provider_no_key",
+  "guest_runs_disabled",
 ] satisfies FailureCode[];
 
 export const isGivenBack = (code: FailureCode) => GIVEN_BACK.includes(code);

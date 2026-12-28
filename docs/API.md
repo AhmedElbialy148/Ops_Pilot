@@ -34,7 +34,7 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | get-incident | R-04 | `GET /api/incidents/{id}` | member | own workspace | 200 | 404 | None |
 | change-incident-status | R-04 | `PATCH /api/incidents/{id}` | member | own workspace | 200 | 404, 409, 422, 429 | Status, timeline event |
 | start-run | R-05, R-14 | `POST /api/incidents/{id}/runs` | member | own workspace | 202 new, 200 already active | 403, 404, 409, 422, 429 | Run queued, usage counted, open incident marked as investigating |
-| run-events | R-05, R-07 | `GET /api/runs/{id}/events` | member | own workspace | 200 stream, 204 when nothing is left | 404, 422 | May continue a stalled run |
+| run-events | R-05, R-07 | `GET /api/runs/{id}/events` | member | own workspace | 200 stream, 204 when nothing is left | 404, 422, 429 | May continue a stalled run |
 | cancel-run | R-05 | `POST /api/runs/{id}/cancel` | member | own workspace | 200 | 404, 409 | Run cancelled at once; no further step starts |
 | ask | R-08 | `POST /api/investigations/{id}/questions` | member | own workspace | 202 | 403, 404, 409, 422, 429 | Follow-up run queued, usage counted |
 | get-run | R-06, R-15 | `GET /api/runs/{id}` | member | own workspace | 200 | 404 | None. Findings, evidence, tool calls, tokens |
@@ -64,7 +64,7 @@ Uploads up to 4 MB pass through the API, because Vercel's default request limit 
 ## Operations: list-incidents, get-incident, change-incident-status
 
 - **List:** filters `service`, `severity` (`critical`, `high`) and `status`. Replies `{ items, nextCursor }`.
-- **Get:** the incident with `moves` (the statuses it can go to), `previous`, `timeline { items, total }`, `logs { items, truncated }` and `changes { items, truncated }`. The timeline holds the latest 100 entries, logs at most 100 on each side of the opening, and changes at most 50. Long messages are cut and marked `messageCut`.
+- **Get:** the incident with `moves` (the statuses it can go to), `previous`, `timeline { items, total }`, `logs { items, truncated }` and `changes { items, truncated }`. The timeline holds the latest 100 entries, logs at most 100 on each side of the opening, and changes at most 50. Logs and changes count as around the opening by the app's time or by the time of arrival, because an app's clock can be wrong. `at` is always the app's time. Long messages are cut and marked `messageCut`.
 - **Change status:** send `{ "status", "expectedStatus" }`, where `expectedStatus` is the status the person saw. Replies with the incident, without logs and changes. A 409 `state_conflict` carries the same shape in `current`, plus `activeIncident` when reopening is refused because a newer incident is active.
 - **Limit:** after 100 status changes an incident can only be closed; anything else gets 429 without `Retry-After`.
 
@@ -99,7 +99,7 @@ Replies 202 with `opened` (whether this call opened the incident), `incident` (`
 **Input rules:** the body may be empty. Optional `simulateFailure`: `search_logs`, accepted only for demo projects. The first log search of the run then fails once and is repeated.
 **Response allowlist:** `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`, `runsLeft` (null for the owner, who has no limit).
 **Effects:** one run row and one usage count, saved together before the reply. An `open` incident becomes `investigating`, with a timeline entry; other statuses stay as they are.
-**Limits for guests:** 3 runs in the workspace's lifetime, and 30 a day (UTC) for all guests together, or `GUEST_RUNS_PER_DAY`. When a run fails because the AI provider refused, was overloaded, did not answer or is not set up, the workspace gets that run back. The count of the day stays.
+**Limits for guests:** 3 runs in the workspace's lifetime, and 30 a day (UTC) for all guests together, or `GUEST_RUNS_PER_DAY`. When a run fails because the AI provider was overloaded, allowed no more requests, did not answer, gave no usable answer or is not set up, or because live runs were turned off meanwhile, the workspace gets that run back. A run that the provider refused, for example because it blocked the content, still counts. The count of the day stays.
 **Idempotency / concurrency:** at most one active initial run per investigation, including one waiting for approval. A repeat returns that run with 200 and counts nothing. After a failed or cancelled run, starting again creates a new run that begins from the start.
 
 ```http
@@ -172,6 +172,7 @@ Live runs that are off, AI use that is off and used-up limits get the same repli
 **Purpose:** live, replayable progress (R-05, R-07).
 **Format:** server-sent events. `id` is the event number within the run. The browser reconnects with `Last-Event-ID`, and the stream starts from the next number. Without that header it starts from the first event.
 **End:** the stream ends when the run finishes or pauses, after 240 seconds, or when the demo expires. An `EventSource` reconnects after every end, so close it on a final `run_status`. If it does come back and nothing is left to send, the reply is 204, which stops it. After a pause, open a new stream once the run continues.
+**Limit:** 3 open streams for each run and 6 for each workspace. One more gets 429 `rate_limited` with `Retry-After`. An `EventSource` does not try again after that, so wait, read the run with get-run to see whether it has ended, and open a new stream, less often each time.
 **Quiet times:** a comment every 15 seconds. New events arrive about a second after they are stored.
 **Event types:** `step_started`, `step_finished`, `tool_started`, `tool_finished`, `tool_denied`, `warning`, `text`, `finding`, `approval_requested`, `ticket_created`, `run_status`. `approval_requested` and `ticket_created` are planned. `text` is reserved and not sent: read the answer to a question with get-run.
 
@@ -200,10 +201,10 @@ A 404 is returned before the stream opens for another workspace's run, and a 422
 **Response allowlist:**
 
 - `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`, `startedAt`, `finishedAt`.
-- `partial` (evidence may be missing) and `notices`: `code`, `message`.
-- `failure`: `code` and a `message` for people, or null. Codes: `provider_rate_limited`, `provider_overloaded`, `provider_timeout`, `provider_network`, `provider_invalid_reply`, `provider_refused`, `provider_no_key`, `ai_not_allowed`, `run_not_found`, `internal`.
+- `partial` (evidence may be missing) and `notices`: `code`, `message`. `collecting_ended` means that the AI provider stopped answering while evidence was collected. With `nothing_searched`, no search worked, so a missing finding says nothing about the cause.
+- `failure`: `code` and a `message` for people, or null. Codes: `provider_rate_limited`, `provider_overloaded`, `provider_timeout`, `provider_network`, `provider_invalid_reply`, `provider_refused`, `provider_no_key`, `ai_not_allowed`, `guest_runs_disabled`, `run_not_found`, `internal`.
 - `simulateFailure`: `search_logs` or null.
-- `usage`: `modelCalls`, `inputTokens`, `outputTokens`, `complete`. Tokens are null when the provider reported none, and too low while `complete` is false.
+- `usage`: `modelCalls`, `inputTokens`, `outputTokens`, `complete`. Failed calls count too. Tokens are null when the provider reported none, and too low while `complete` is false.
 - `question`, with secrets masked, and `answer`: `text` and `citations` (`evidenceId`, `label`). Both are null for an investigation. `answer` is also null until there is one, and stays null when the run ended before that. An answer without citations says that the evidence does not cover the question.
 - `findings`, the most likely first. Empty for a question: `id`, `position`, `title`, `component`, `causeCategory`, `qualifier` (`well_supported`, `plausible`, `weak`), `explanation`, `nextCheck`, `citations`: `evidenceId`, `label`, `relation` (`supports`, `contradicts`).
 - `evidence`: `id`, `label`, `kind` (`log`, `change`, `passage`, `incident`), `locator`, `snapshot`, `occurredAt`. For a question this includes earlier evidence that it cites or found again, so every ID in this reply can be looked up in it. This is text from outside: show it, never interpret it.

@@ -55,6 +55,8 @@ The hourly guest limit trusts the `x-forwarded-for` header, which Vercel sets it
 | `npm run test:e2e` | The app in a browser (run `npx playwright install chromium` once) |
 | `npm run perf` | Response times |
 
+The browser tests start the development server. To test the finished build, which is faster and needs less memory, run `npm run build` first and set `USE_BUILD=1`.
+
 On Windows, run the tests from a path with an uppercase drive letter (`C:\`, not `c:\`). Vitest fails to start otherwise.
 
 ## Try the investigator from the command line

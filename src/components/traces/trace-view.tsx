@@ -75,7 +75,7 @@ function Totals({ trace }: { trace: Trace }) {
           <Fact name="Output tokens">{formatCount(usage.outputTokens)}</Fact>
           <Fact name={incomplete ? "Total tokens (incomplete)" : "Total tokens"}>{formatCount(total)}</Fact>
           {callsWithoutUsage > 0 && (
-            <Fact name="Model replies without a token count">{callsWithoutUsage} of {usage.modelCalls}: not reported</Fact>
+            <Fact name="Model calls without a token count">{callsWithoutUsage} of {usage.modelCalls}: not reported</Fact>
           )}
         </>
       )}

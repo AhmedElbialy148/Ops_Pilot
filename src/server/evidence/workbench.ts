@@ -2,6 +2,7 @@ import "server-only";
 import type { Session } from "@/server/auth/session";
 import { pool } from "@/server/db/privileged";
 import type { ProblemCode } from "@/server/http/problem";
+import { currentResult } from "@/server/runs/current";
 import { describeFailure } from "@/server/runs/failures";
 import { runsLeft } from "@/server/runs/limits";
 import { findRun, latestRun, toSummary, type EvidenceItem, type Run, type RunSummary } from "@/server/runs/run";
@@ -24,9 +25,14 @@ export type LoadedRun = RunSummary & { events: RunEvent[]; result: RunResult | n
 /** The events are there only while the question is active. */
 export type LoadedQuestion = LoadedRun & { question: string };
 
+/** The run that holds the current findings (see currentResultSql). */
+export type EarlierResult = Pick<RunSummary, "id" | "createdAt"> & { result: RunResult };
+
 export type Workbench = {
   /** The latest investigation of the incident. */
   run: LoadedRun | null;
+  /** The current findings, when they are not from `run` but from one before it. */
+  earlier: EarlierResult | null;
   blocked: Blocked | null;
   questions: {
     /** Findings were saved, or an investigation was completed without any. */
@@ -62,6 +68,8 @@ export async function workbench(viewer: Pick<Session, "workspaceId" | "role" | "
       [workspaceId, incidentId, JSON.stringify([{ code: RECORDED_EXAMPLE }])]),
     latestRun(workspaceId, incidentId),
   ]);
+  const run = latest && await withProgress(workspaceId, latest);
+  const current = run && !run.result?.findings.length ? await currentResult(workspaceId, run.investigationId) : null;
   const left = runsLeft(viewer.role, viewer.runsUsed);
   // In the order in which startRun() and askQuestion() refuse. The limit of the day is known only when a run is started.
   const blocked = about.kind !== "demo" && !about.ai_allowed ? "ai_not_allowed"
@@ -69,7 +77,9 @@ export async function workbench(viewer: Pick<Session, "workspaceId" | "role" | "
     : left === 0 ? "run_limit_reached"
     : null;
   return {
-    run: latest && await withProgress(workspaceId, latest),
+    run,
+    // An active run can have saved its findings already. They are shown when it ends.
+    earlier: current && current.id !== run!.id ? { id: current.id, createdAt: current.createdAt, result: resultOf(current) } : null,
     blocked: about.status === "closed" ? "state_conflict" : blocked,
     questions: { ...(await questionsOf(workspaceId, latest?.investigationId ?? null)), blocked },
     runsLeft: left,

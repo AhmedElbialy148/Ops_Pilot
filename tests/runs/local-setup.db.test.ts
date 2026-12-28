@@ -29,4 +29,5 @@ it("a guest's run completes with the settings of dev:local on a clean checkout, 
     await giveBack();
     rmSync(folder, { recursive: true });
   }
-});
+  // It first waits for the tests of the limits, which use the same count.
+}, 90_000);

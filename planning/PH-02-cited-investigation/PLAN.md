@@ -1,7 +1,7 @@
 ---
 phase: PH-02
 requires: ["PH-01"]
-exit: pending
+exit: passed
 ---
 # PH-02 — The agent investigates and every claim can be checked
 
@@ -56,3 +56,4 @@ Expected:
 6. The Gemini run completes, or fails with a clear message and keeps its evidence. Its result is recorded, not judged for accuracy here.
 
 ## Exit evidence
+- Exit: passed @3246c4a — 2026-12-28, finished build, scenario with a killed server and two guests: 6/6 observations matched with the recorded model; live gemini-3.5-flash-lite run completed in 10.7 s with the right cause; phase review approved after 13 findings fixed, F-4 moved to T-012 AC-11 and N-3 to the T-020 checklist

@@ -9,7 +9,10 @@ const NOTICE = {
   code: RECORDED_EXAMPLE,
   message: `A real AI investigation of a made-up failure, saved on ${formatDay(sample.recordedOn)}. It used none of your runs.`,
 };
-/** Long enough ago that the error rule and the agent's searches do not mix it up with new failures. */
+/**
+ * Long enough ago that the error rule does not count its logs, and that searches for logs and changes around a new incident
+ * do not reach them. A search for earlier incidents reaches any age, so find_earlier_incidents leaves the example out.
+ */
 const OPENED = "3 days";
 const CLOSED_AFTER_MS = 38 * 60_000;
 /** Belongs to nobody, so the timeline does not say that the guest or OpsPilot closed the incident. */
@@ -59,10 +62,14 @@ export async function addRecordedExample(db: Pick<PoolClient, "query">, workspac
        insert into public.log_events (workspace_id, project_id, service, level, message, attributes, occurred_at, received_at)
        select workspace_id, project_id, service, level, message, attributes, opened + at * interval '1 ms', opened
        from place, jsonb_to_recordset(rows -> 'logs') as x (at int, service text, level text, message text, attributes jsonb)
+       returning 'log' as kind, id::text, service || ' / ' || level as locator, occurred_at
      ), changes as (
        insert into public.change_events (workspace_id, project_id, service, kind, reference, summary, occurred_at, received_at)
        select workspace_id, project_id, service, kind, reference, summary, opened + at * interval '1 ms', opened
        from place, jsonb_to_recordset(rows -> 'changes') as x (at int, service text, kind text, reference text, summary text)
+       returning 'change' as kind, id::text, service || ' / ' || kind || ' / ' || reference as locator, occurred_at
+     ), copied as (
+       select * from logs union all select * from changes
      ), incident as (
        insert into public.incidents (id, workspace_id, project_id, number, service, fingerprint, severity, title, status,
          error_threshold, window_minutes, opened_at, closed_at)
@@ -95,8 +102,16 @@ export async function addRecordedExample(db: Pick<PoolClient, "query">, workspac
      ), evidence as (
        insert into public.evidence (id, workspace_id, investigation_id, run_id, label, kind, source, locator, snapshot,
          occurred_at, created_at)
-       select id, workspace_id, investigation_id, run_id, label, kind, 'example:' || label, locator, snapshot,
-              opened + at * interval '1 ms', opened + $13 * interval '1 ms'
+       -- The real rows, so that a question which finds them again uses these labels. A passage that the library no longer
+       -- has in these words cannot be found again.
+       select id, workspace_id, investigation_id, run_id, label, kind,
+              coalesce(kind || ':' || case kind
+                when 'passage' then (
+                  select p.id::text from public.passages p
+                  where p.workspace_id is null and p.document_title || ' / ' || p.locator = x.locator and p.body = x.snapshot limit 1)
+                else (select c.id from copied c where c.kind = x.kind and c.locator = x.locator
+                        and c.occurred_at = opened + at * interval '1 ms') end, 'example:' || label),
+              locator, snapshot, opened + at * interval '1 ms', opened + $13 * interval '1 ms'
        from place, jsonb_to_recordset(rows -> 'evidence') as x (id uuid, label text, kind text, locator text, snapshot text, at int)
      ), findings as (
        insert into public.findings (id, workspace_id, investigation_id, run_id, position, title, component, cause_category,

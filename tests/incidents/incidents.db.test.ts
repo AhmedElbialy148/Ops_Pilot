@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import pg from "pg";
+import { TOOLS } from "@/server/agent/tools";
 import { pool } from "@/server/db/privileged";
 import { storeBatch } from "@/server/intake/intake";
 import type { Queue } from "@/server/incidents/queue";
@@ -159,6 +160,12 @@ describe("GET /api/incidents/{id}", () => {
       logs: [log(-31, "too old"), log(-29, "early"), log(29, "late"), log(31, "too late"), log(-1, "other", "search")],
       changes: [change(-25 * 60, "checkout", "too old"), change(-23 * 60, "search", "elsewhere"), change(-1, "checkout", "here"), change(31, "checkout", "too late")],
     });
+    // These also arrived at another time. Otherwise the app's clock would be taken for wrong.
+    for (const table of ["log_events", "change_events"]) {
+      await pool().query(
+        `update public.${table} set received_at = occurred_at where project_id = $1 and coalesce(to_jsonb(${table}) ->> 'message', to_jsonb(${table}) ->> 'summary') like 'too %'`,
+        [project]);
+    }
     const id = await openIncident();
     const body = await (await get(id)).json();
     expect(body).toMatchObject({
@@ -170,6 +177,39 @@ describe("GET /api/incidents/{id}", () => {
     expect(body.logs.items.map((line: { message: string }) => line.message)).toEqual(["early", ...Array(10).fill("Request failed"), "late"]);
     expect(body.changes.items.map((line: { summary: string }) => line.summary)).toEqual(["here", "elsewhere"]);
     expect(JSON.stringify(body)).not.toMatch(/workspace|fingerprint|project|actor/i);
+  });
+
+  it.each([["3 hours behind", -180], ["3 hours ahead", 180]])("has the logs and changes of an app whose clock is %s, and so do the agent's searches", async (_, offset) => {
+    // Enough noise with a right clock to fill the agent's list, if the others were ranked by their own time.
+    await storeBatch(pool(), project, { batchId: "noise", logs: Array.from({ length: 60 }, (_, n) => log(-20 - n / 10, `noise ${n}`, "search")) });
+    const { opened: [id] } = await storeBatch(pool(), project, {
+      batchId: "wrong", logs: Array.from({ length: 10 }, (_, n) => ({ ...log(offset, `failed ${n}`), level: "error" as const })),
+      changes: [change(offset - (offset < 0 ? 24 * 60 : 0), "checkout", "the cause")],
+    });
+    const { logs, changes, openedAt } = await (await get(id!)).json();
+    expect(logs.items.map((line: { message: string }) => line.message)).toEqual(Array.from({ length: 10 }, (_, n) => `failed ${n}`));
+    expect(Math.round((Date.parse(logs.items[0].at) - Date.parse(openedAt)) / 60_000)).toBe(offset);
+    expect(changes.items.map((line: { summary: string }) => line.summary)).toEqual(["the cause"]);
+
+    const scope = { workspaceId: guest.workspaceId, projectId: project, incidentId: id!, openedAt: new Date(openedAt) };
+    const found = await TOOLS.search_logs.run(scope, {} as never);
+    expect(found.items.filter(({ locator }) => locator === "checkout / error").map(({ at }) => at))
+      .toEqual(logs.items.map((line: { at: string }) => line.at));
+    expect(found.items).toHaveLength(40);
+    expect((await TOOLS.search_logs.run(scope, { minutes_before: 1, minimum_level: "error" } as never)).items).toHaveLength(10);
+    expect((await TOOLS.list_changes.run(scope, {} as never)).items.map(({ snapshot }) => snapshot)).toEqual(["the cause"]);
+  });
+
+  it("lets the agent look back a few minutes only, also within one batch", async () => {
+    const { opened: [id] } = await storeBatch(pool(), project, {
+      batchId: "one", logs: [log(-20, "older"), log(-1, "recent"), ...makeErrors(10)],
+    });
+    const { rows: [incident] } = await pool().query("select opened_at from public.incidents where id = $1", [id]);
+    const search = async (args: object) => (await TOOLS.search_logs.run(
+      { workspaceId: guest.workspaceId, projectId: project, incidentId: id!, openedAt: incident.opened_at }, { minimum_level: "info", ...args } as never)).items
+      .map(({ snapshot }) => snapshot).filter((text) => text !== "Request failed");
+    expect(await search({ minutes_before: 5 })).toEqual(["recent"]);
+    expect(await search({})).toEqual(["older", "recent"]);
   });
 
   it("keeps the logs closest to the opening and says that the list is cut", async () => {

@@ -19,13 +19,18 @@ export type ChatRequest = {
   tools?: { name: string; description: string; parameters: JsonSchema }[];
   /** The reply must call a tool. */
   mustUseTool?: boolean;
+  /** An empty reply that ended normally means that the model has nothing to add. */
+  mayBeEmpty?: boolean;
   /** The reply must be JSON of this shape. Providers do not guarantee it, so check it. */
   output?: JsonSchema;
   signal: AbortSignal;
 };
 
+export type TokenCount = { input: number; output: number };
 /** `usage` is null when the provider did not report it. */
-export type ChatReply = { message: AIMessage; usage: { input: number; output: number } | null };
+export type ChatReply = { message: AIMessage; usage: TokenCount | null };
+/** Every attempt counts. `reported` holds the token counts of those for which the provider gave one. */
+export type Spent = { calls: number; reported: TokenCount[] };
 
 export interface ChatModel {
   ask(request: ChatRequest): Promise<ChatReply>;
@@ -33,10 +38,10 @@ export interface ChatModel {
 
 export type ChatFailure = "rate_limited" | "overloaded" | "timeout" | "network" | "invalid_reply" | "refused" | "no_key";
 
-/** The model gave no usable reply. `calls` counts the attempts. Never holds the provider's own text. */
-export class ChatError extends Error {
+/** The model gave no usable reply. Never holds the provider's own text. */
+export class ChatError extends Error implements Spent {
   override name = "ChatError";
-  constructor(readonly code: ChatFailure, readonly calls = 0) {
+  constructor(readonly code: ChatFailure, readonly calls = 0, readonly reported: TokenCount[] = []) {
     super(`No reply from the model: ${code}`);
   }
 }
@@ -83,28 +88,58 @@ function withoutReasoning(message: AIMessage): AIMessage {
   return message;
 }
 
+/** Finish reasons for content that the provider does not allow. Asking again would only repeat it. */
+const BLOCKED: readonly unknown[] = ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"];
+
 /**
- * Asks up to three times while the provider is overloaded or silent. `attempts` can lower that. Fails with a ChatError,
- * or with the reason of `signal` when the caller stops it.
+ * What is wrong with a reply, or null when it holds what was asked for. A provider can answer with status 200 and nothing
+ * in it, or with a part. That must never look like a model that had nothing to say.
+ */
+function problemOf(
+  { message }: ChatReply, { output, mustUseTool, mayBeEmpty }: Omit<ChatRequest, "signal">,
+): Extract<ChatFailure, "invalid_reply" | "refused"> | null {
+  const hasText = message.text.trim() !== "";
+  const hasCalls = Boolean(message.tool_calls?.length);
+  const reason: unknown = message.response_metadata?.finish_reason;
+  const finished = reason === undefined || reason === "STOP"
+    // JSON that was cut off is refused later, with a chance to correct it.
+    || (reason === "MAX_TOKENS" && output !== undefined);
+  if (finished && (output ? hasText : hasCalls || (hasText && !mustUseTool))) return null;
+  if (mayBeEmpty && reason === "STOP" && !hasText && !hasCalls) return null;
+  console.warn(JSON.stringify({
+    level: "warn", event: "chat_reply_unusable", hasText, hasCalls,
+    reason: typeof reason === "string" && /^[A-Z_]{1,40}$/.test(reason) ? reason : "unknown",
+  }));
+  return BLOCKED.includes(reason) ? "refused" : "invalid_reply";
+}
+
+/**
+ * Asks up to three times while the provider is overloaded, silent or gives no usable reply. `attempts` can lower that.
+ * Fails with a ChatError, or with the reason of `signal` when the caller stops it.
  */
 export async function askModel(
   model: ChatModel,
   request: Omit<ChatRequest, "signal">,
   { attempts, signal, timing = TIMING }: { attempts: number; signal?: AbortSignal; timing?: Timing },
-): Promise<ChatReply & { calls: number }> {
+): Promise<ChatReply & Spent> {
+  const reported: TokenCount[] = [];
   for (let calls = 1; ; calls++) {
     signal?.throwIfAborted();
     const limit = AbortSignal.any([AbortSignal.timeout(timing.attemptMs), ...(signal ? [signal] : [])]);
+    let code: ChatFailure | null;
     try {
-      return { ...(await orAborted(model.ask({ ...request, signal: limit }), limit)), calls };
+      const reply = await orAborted(model.ask({ ...request, signal: limit }), limit);
+      if (reply.usage) reported.push(reply.usage);
+      code = problemOf(reply, request);
+      if (!code) return { ...reply, calls, reported };
     } catch (error) {
       signal?.throwIfAborted();
-      const code = limit.aborted ? "timeout" : failureOf(error);
+      code = limit.aborted ? "timeout" : failureOf(error);
       if (!code) throw error;
-      const pause = timing.pausesMs[calls - 1];
-      if (!RETRY.includes(code) || calls >= attempts || pause === undefined) throw new ChatError(code, calls);
-      await new Promise((resolve) => setTimeout(resolve, pause));
     }
+    const pause = timing.pausesMs[calls - 1];
+    if (!RETRY.includes(code) || calls >= attempts || pause === undefined) throw new ChatError(code, calls, reported);
+    await new Promise((resolve) => setTimeout(resolve, pause));
   }
 }
 

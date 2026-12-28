@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AIMessage } from "@langchain/core/messages";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { ChatError, type ChatRequest } from "@/server/ai/chat";
 import { NOT_COVERED } from "@/server/agent/answer";
@@ -112,6 +113,29 @@ describe("an answer", () => {
     expect(run.toolCalls[0]!.evidenceIds.length).toBeGreaterThan(10);
     for (const id of run.toolCalls[0]!.evidenceIds) expect(known.has(id)).toBe(true);
     expect(textOf(requests[2]!.messages)).toContain("Sent 7 receipts");
+  });
+
+  it.each([["STOP", 2, []], ["MALFORMED_FUNCTION_CALL", 4, [{ code: "collecting_ended" }]]] as const)(
+    "comes from the earlier evidence when the search for more ends empty with %s", async (finish_reason, calls, notices) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const me = await owner();
+      const { investigationId } = await investigated(me);
+      const { run, requests } = await answered(me, investigationId, QUESTION, (request) =>
+        request.output ? answer("No.", labelOf(request, "waiting=")) : new AIMessage({ content: "", response_metadata: { finish_reason } }));
+      expect(requests).toHaveLength(calls);
+      expect(run).toMatchObject({ status: "completed", answer: { text: "No.", citations: [{}] }, partial: notices.length > 0 });
+      expect(run.notices).toMatchObject(notices);
+    });
+
+  it("still starts from the earlier findings after a new investigation failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const me = await owner();
+    const { incidentId, investigationId } = await investigated(me);
+    const again = await (await as(me).start(incidentId)).json();
+    await advanceRun({ workspaceId: me.workspaceId, runId: again.id }, { model: scripted(everything, () => new ChatError("refused")).model });
+    expect((await stored(again.id)).status).toBe("failed");
+    const { requests } = await answered(me, investigationId, QUESTION, done, notCovered);
+    expect(textOf(requests[0]!.messages)).toContain("A settings change made the connection pool too small");
   });
 
   it("with unknown labels is corrected once", async () => {

@@ -6,7 +6,7 @@ import type { AgentEvent } from "@/server/agent/events";
 import { checkFindings } from "@/server/agent/findings";
 import type { AgentDeps } from "@/server/agent/collecting";
 import { investigationGraph, startState, type AgentState } from "@/server/agent/graph";
-import { estimate, MAX_TOKENS } from "@/server/agent/limits";
+import { addUsage, callsLeft, estimate, estimatePrompt, MAX_TOKENS, NO_USAGE } from "@/server/agent/limits";
 import { jsonLine, quote } from "@/server/agent/text";
 import type { Toolbox } from "@/server/agent/tools";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
@@ -43,7 +43,7 @@ async function play(model: AgentDeps["model"], options: Partial<AgentDeps> = {})
   const events: AgentEvent[] = [];
   const graph = investigationGraph({
     scope: { workspaceId: "w", projectId: "p", incidentId: "i", openedAt: new Date() },
-    store: memory.store, tools: toolbox().tools, model, emit: async (event) => void events.push(event), timing: FAST, ...options,
+    store: memory.store, tools: toolbox().tools, model, emit: async (event) => void events.push(event), requireAi: async () => {}, timing: FAST, ...options,
   }, new MemorySaver());
   const config = { configurable: { thread_id: "t" }, recursionLimit: 100 };
   const state = (await graph.invoke(startState(BRIEF, ["payment-service", "other"]), config)) as AgentState;
@@ -85,7 +85,7 @@ describe("a tool that keeps failing", () => {
 
 describe("a model that never stops", () => {
   it("is ended at 12 calls with its evidence kept", async () => {
-    const { model, requests } = scripted(search);
+    const { model, requests } = scripted((request) => (request.output ? conclude(finding({ supporting: ["L99"] })) : search()));
     const { state, evidence, findings } = await play(model);
     expect(requests).toHaveLength(12);
     expect(state.usage.calls).toBe(12);
@@ -97,11 +97,27 @@ describe("a model that never stops", () => {
 
   it("counts failed attempts, so that retries cannot pass the limit", async () => {
     let asked = 0;
-    const { model, requests } = scripted(() => (++asked % 2 ? new ChatError("overloaded") : search()));
+    const { model, requests } = scripted((request) => (++asked % 2 ? new ChatError("overloaded") : request.output ? conclude(finding()) : search()));
     const { state } = await play(model);
     expect(requests.length).toBeLessThanOrEqual(12);
-    expect(state.usage.calls).toBe(requests.length);
+    expect(state.usage).toMatchObject({ calls: requests.length, callsWithoutUsage: Math.ceil(requests.length / 2) });
     expect(state.partial).toBe(true);
+  });
+
+  it("counts the prompts of failed attempts towards the tokens, and lets no retry pass that limit", async () => {
+    let asked = 0;
+    const { model, requests } = scripted((request) => {
+      // Twice before each of the first two answers.
+      if (++asked < 6 && asked % 3) return new ChatError("timeout");
+      return { message: request.output ? conclude(finding()) : searches({ name: "search_logs", args: {} }, { name: "list_changes", args: {} }) };
+    });
+    const { state } = await play(model, { tools: toolbox([], 12_000).tools });
+    const sent = requests.reduce((sum, { messages, tools, output }) => sum + estimatePrompt(messages, output ?? tools!), 0);
+    expect(state.usage.calls).toBe(requests.length);
+    expect(state.usage.callsWithoutUsage).toBe(requests.length);
+    expect(state.usage.tokens).toBeGreaterThanOrEqual(sent);
+    expect(state.notices.map(({ code }) => code)).toContain("limit_reached");
+    expect(state.usage.tokens).toBeLessThanOrEqual(MAX_TOKENS);
   });
 
   it("is ended before 150,000 tokens, also when the provider does not report them", async () => {
@@ -151,6 +167,84 @@ it("gives equal IDs of tool calls a new one each, so that answers cannot be mixe
   const ids = state.messages.flatMap((message) => (AIMessage.isInstance(message) ? (message.tool_calls ?? []).map((call) => call.id) : []));
   expect(ids).toHaveLength(4);
   expect(new Set(ids).size).toBe(4);
+});
+
+describe("counting", () => {
+  it("adds what was reported, and an estimate for every attempt without a report", () => {
+    const reply = { message: done(), usage: { input: 100, output: 10 } };
+    expect(addUsage(NO_USAGE, { calls: 3, reported: [reply.usage] }, 1_000, reply))
+      .toEqual({ calls: 3, tokens: 2_110, input: 100, output: 10, callsWithoutUsage: 2 });
+    expect(addUsage(NO_USAGE, new ChatError("overloaded", 2), 1_000, null))
+      .toEqual({ calls: 2, tokens: 2_000, input: 0, output: 0, callsWithoutUsage: 2 });
+  });
+
+  it("allows only as many attempts as there are tokens for", () => {
+    expect(callsLeft(NO_USAGE, 60_000, "analyse")).toBe(2);
+    expect(callsLeft({ ...NO_USAGE, tokens: 100_000 }, 60_000, "analyse")).toBe(0);
+    expect(callsLeft(NO_USAGE, 1_000, "collect")).toBe(10);
+  });
+});
+
+describe("a reply with nothing in it", () => {
+  const empty = () => new AIMessage("");
+  const good = (request: { output?: unknown }) => (request.output ? conclude(finding()) : done());
+
+  it("three times ends the run visibly instead of finding no cause", async () => {
+    const { model, requests } = scripted(empty);
+    await expect(play(model)).rejects.toMatchObject({ name: "ChatError", code: "invalid_reply", calls: 3 });
+    expect(requests).toHaveLength(3);
+  });
+
+  it("once is asked again, in every step, and gives a normal run", async () => {
+    const { model, requests } = scripted(empty, search, empty, done, empty, good);
+    const { state, findings } = await play(model);
+    expect(requests).toHaveLength(6);
+    expect(findings).toHaveLength(1);
+    expect(state).toMatchObject({ partial: false, usage: { calls: 6, input: 600, callsWithoutUsage: 0 } });
+    expect(state.notices.map(({ code }) => code)).toEqual(["no_runbook"]);
+  });
+
+  const ending = (finish_reason: string) => () => new AIMessage({ content: "", response_metadata: { finish_reason } });
+
+  it("that ended normally is the end of collecting once a search has worked", async () => {
+    const { model, requests } = scripted(search, ending("STOP"), good);
+    const { state, findings } = await play(model);
+    expect(requests).toHaveLength(3);
+    expect(findings).toHaveLength(1);
+    expect(state.partial).toBe(false);
+    expect(state.notices.map(({ code }) => code)).toEqual(["no_runbook"]);
+    // Before that it is not, also after a search that was refused.
+    await expect(play(scripted(ending("STOP")).model)).rejects.toMatchObject({ code: "invalid_reply", calls: 3 });
+    await expect(play(scripted(() => searches({ name: "close_incident", args: {} }), ending("STOP")).model))
+      .rejects.toMatchObject({ code: "invalid_reply", calls: 3 });
+  });
+
+  it("for another reason leaves a partial result of what was found", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { model, requests } = scripted((request) => (request.output ? conclude(finding()) : requests.length === 1 ? search() : ending("MALFORMED_FUNCTION_CALL")()));
+    const { state, findings } = await play(model);
+    expect(requests).toHaveLength(5);
+    expect(findings).toHaveLength(1);
+    expect(state).toMatchObject({ partial: true, usage: { calls: 5 } });
+    expect(state.notices.map(({ code }) => code)).toEqual(["collecting_ended", "no_runbook"]);
+    // A blocked reply is not an empty one.
+    await expect(play(scripted(search, ending("SAFETY")).model)).rejects.toMatchObject({ code: "refused", calls: 1 });
+  });
+
+  it("includes words in place of the first search", async () => {
+    await expect(play(scripted(done).model)).rejects.toMatchObject({ code: "invalid_reply", calls: 3 });
+  });
+});
+
+it("says that nothing could be searched when no search worked", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const refused = () => searches({ name: "close_incident", args: {} });
+  for (const [turn, broken, codes] of [[refused, [], []], [search, ["search_logs"], ["tool_failed"]]] as const) {
+    const { state, events } = await play(scripted(turn, done).model, { tools: toolbox([...broken]).tools });
+    expect(state.partial).toBe(true);
+    expect(state.notices.map(({ code }) => code)).toEqual([...codes, "nothing_searched"]);
+    expect(JSON.stringify(events)).not.toContain("Has enough evidence");
+  }
 });
 
 describe("asking the model", () => {
@@ -233,6 +327,66 @@ describe("the Gemini adapter", () => {
     expect(usage).toBeNull();
   });
 
+  const nothing = (finishReason: string, parts?: object[]) => Response.json({
+    candidates: [{ ...(parts && { content: { role: "model", parts } }), finishReason }],
+    usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 0, thoughtsTokenCount: 5, totalTokenCount: 15 },
+  });
+  const asking = [["a tool", { tools, mustUseTool: true }], ["a tool or words", { tools }], ["JSON", { output: { type: "object" } }]] as const;
+
+  it.each(["MALFORMED_FUNCTION_CALL", "MAX_TOKENS", "STOP", "secret detail"])("does not take %s without content for an answer", async (reason) => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const [, extra] of asking) {
+      const requests = google(() => nothing(reason));
+      const error = await askModel(chatModel(), { messages: [new HumanMessage("Hello")], ...extra }, { attempts: 3, timing: FAST })
+        .catch((cause: unknown) => cause);
+      expect(error).toMatchObject({ name: "ChatError", code: "invalid_reply", calls: 3, reported: Array(3).fill({ input: 10, output: 5 }) });
+      expect(requests).toHaveLength(3);
+      vi.mocked(globalThis.fetch).mockRestore();
+    }
+    expect(warned).toHaveBeenCalledTimes(9);
+    expect(JSON.stringify(warned.mock.calls)).not.toContain("secret detail");
+  });
+
+  it.each(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"])("takes %s for a refusal, and does not ask again", async (reason) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const parts of [undefined, [{ text: "The first part" }]]) {
+      const requests = google(() => nothing(reason, parts));
+      await expect(askModel(chatModel(), { messages: [new HumanMessage("Hello")], tools }, { attempts: 3, timing: FAST }))
+        .rejects.toMatchObject({ code: "refused", calls: 1 });
+      expect(requests).toHaveLength(1);
+      vi.mocked(globalThis.fetch).mockRestore();
+    }
+  });
+
+  it("takes a blocked prompt for a refusal too", async () => {
+    const requests = google(() => Response.json({ promptFeedback: { blockReason: "SAFETY" } }));
+    await expect(askModel(chatModel(), { messages: [new HumanMessage("Hello")] }, { attempts: 3, timing: FAST }))
+      .rejects.toMatchObject({ code: "refused", calls: 1 });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("does not take a part of a reply for the whole", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const words = [{ text: "I will search the" }];
+    google(() => nothing("MALFORMED_FUNCTION_CALL", words));
+    await expect(ask({ tools })).rejects.toMatchObject({ code: "invalid_reply" });
+    google(() => nothing("STOP", words));
+    await expect(ask({ tools, mustUseTool: true })).rejects.toMatchObject({ code: "invalid_reply" });
+    google(() => nothing("STOP", [{ text: "private thoughts", thought: true }]));
+    await expect(ask({ tools })).rejects.toMatchObject({ code: "invalid_reply" });
+    // The check of the findings refuses it, and asks for a correction.
+    google(() => nothing("MAX_TOKENS", [{ text: '{"findings":[' }]));
+    expect((await ask({ output: { type: "object" } })).message.text).toBe('{"findings":[');
+  });
+
+  it("asks again after an empty reply", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let count = 0;
+    google(() => (++count === 1 ? nothing("MALFORMED_FUNCTION_CALL") : answer([{ functionCall: { name: "search_logs", args: {} } }])));
+    const reply = await askModel(chatModel(), { messages: [new HumanMessage("Hello")], tools, mustUseTool: true }, { attempts: 3, timing: FAST });
+    expect(reply).toMatchObject({ calls: 2, usage: null, reported: [{ input: 10, output: 5 }], message: { tool_calls: [{ name: "search_logs" }] } });
+  });
+
   it.each([[429, "rate_limited"], [503, "overloaded"], [400, "refused"], [403, "refused"]])("turns a %i into %s, without the provider's text", async (status, code) => {
     const requests = google(() => Response.json({ error: { message: "secret detail" } }, { status }));
     const error = await ask().catch((reason: unknown) => reason);
@@ -274,7 +428,7 @@ describe("findings", () => {
 
   it.each([
     ["an unknown label", { supporting: ["L1", "L99"] }], ["an unknown contradicting label", { contradicting: ["C7"] }],
-    ["an unknown label in the text", { explanation: "See [L42]." }], ["no supporting label", { supporting: [] }],
+    ["an unknown label in the text", { explanation: "See [L42]." }], ["one in a list in the text", { explanation: "Shown by [L1, L99]." }], ["no supporting label", { supporting: [] }],
     ["one label on both sides", { contradicting: ["L1"] }], ["an unlisted component", { component: "database" }],
     ["an unlisted category", { cause_category: "bad_luck" }], ["a number as qualifier", { qualifier: 0.9 }], ["no next check", { next_check: " " }],
   ])("are refused with %s", (_, change) => {

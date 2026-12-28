@@ -34,6 +34,11 @@ export const text = (max: number) => z.string().trim().min(1).transform((value) 
 export const labels = z.array(z.string()).transform((list) =>
   [...new Set(list.map((label) => clean(label.trim().replace(/^\[(.*)\]$/, "$1"), 40)))].slice(0, MAX_LABELS));
 
+/** Text in brackets that looks like labels, such as [L3] or [L3, C1]. */
+export const CITED = /\s?\[([LCRI]\d+(?:\s*,\s*[LCRI]\d+)*)\]/g;
+export const splitLabels = (list: string) => list.split(/\s*,\s*/);
+export const citedIn = (written: string) => [...written.matchAll(CITED)].flatMap((match) => splitLabels(match[1]!));
+
 /** There is no field for a number that says how sure the model is, and other fields are dropped. */
 const findingSchema = (components: string[]) =>
   z.object({
@@ -86,7 +91,7 @@ function check(draft: unknown, components: string[], known: ReadonlySet<string>)
   const { cause_category, next_check, ...rest } = parsed.data;
   const finding: Finding = { ...rest, causeCategory: cause_category, nextCheck: next_check };
   const problems: string[] = [];
-  const inText = [...`${finding.title} ${finding.explanation} ${finding.nextCheck}`.matchAll(/\[([LCRI]\d+)\]/g)].map((match) => match[1]!);
+  const inText = citedIn(`${finding.title} ${finding.explanation} ${finding.nextCheck}`);
   const unknown = [...finding.supporting, ...finding.contradicting, ...inText].filter((label) => !known.has(label));
   if (unknown.length) problems.push(`These labels do not exist: ${[...new Set(unknown)].join(", ")}.`);
   if (!finding.supporting.some((label) => known.has(label))) problems.push("At least one existing label must support the finding.");

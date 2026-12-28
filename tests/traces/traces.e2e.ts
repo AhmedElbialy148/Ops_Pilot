@@ -105,7 +105,7 @@ test("a run whose log search failed once shows both attempts in order, and missi
   expect(times).toEqual(times.toSorted());
 
   for (const name of ["Input tokens", "Output tokens", "Total tokens (incomplete)"]) await expect(fact(page, name)).toHaveText("not reported");
-  await expect(fact(page, "Model replies without a token count")).toHaveText(/^(\d+) of \1: not reported$/);
+  await expect(fact(page, "Model calls without a token count")).toHaveText(/^(\d+) of \1: not reported$/);
   await expect(page.getByRole("link", { name: "Refresh" })).toHaveCount(0);
   await expectUsable(page);
   await page.screenshot({ path: info.outputPath("trace.png"), fullPage: true });
@@ -120,7 +120,7 @@ test("a total that some replies are missing from is labelled incomplete", async 
   await db.query("update public.runs set input_tokens = 1200, output_tokens = 34, calls_without_usage = 1 where id = $1", [id]);
   await page.goto(`/investigations/${id}`);
   await expect(fact(page, "Total tokens (incomplete)")).toHaveText("1,234");
-  await expect(fact(page, "Model replies without a token count")).toHaveText(/^1 of \d+: not reported$/);
+  await expect(fact(page, "Model calls without a token count")).toHaveText(/^1 of \d+: not reported$/);
   await page.goto("/investigations");
   await expect(rows(page).first()).toContainText("1,234 tokens, incomplete");
   await db.query("update public.runs set calls_without_usage = 0 where id = $1", [id]);

@@ -24,8 +24,8 @@ export async function Logs({ service, evidence }: { service: string; evidence: P
   return (
     <Panel className={styles.stack} aria-labelledby="logs">
       <h2 id="logs" className={styles.heading}>Logs around the opening</h2>
-      <p className={`${styles.muted} ${styles.outside}`}>From {service}, oldest first. Times are in UTC.</p>
-      {!found ? <Failed what="logs" /> : items.length === 0 ? <p>No logs carry a time close to when the incident opened.</p> : (
+      <p className={`${styles.muted} ${styles.outside}`}>From {service}, oldest first. Times are the app’s own, in UTC.</p>
+      {!found ? <Failed what="logs" /> : items.length === 0 ? <p>No logs are from around the time when the incident opened.</p> : (
         // Focusable, so that the keyboard can scroll it.
         <div className={styles.logs} role="region" aria-label="Log lines" tabIndex={0}>
           <ol>

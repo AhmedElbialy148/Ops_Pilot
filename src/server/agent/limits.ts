@@ -1,6 +1,6 @@
 import "server-only";
 import type { BaseMessage } from "@langchain/core/messages";
-import { MAX_OUTPUT_TOKENS, type ChatReply, type JsonSchema } from "@/server/ai/chat";
+import { MAX_OUTPUT_TOKENS, type ChatReply, type JsonSchema, type Spent } from "@/server/ai/chat";
 import type { Usage } from "./store";
 
 /** Per run (QA-04). Attempts that failed count too. */
@@ -27,19 +27,23 @@ const estimateMessage = (message: BaseMessage) =>
 export const estimatePrompt = (messages: BaseMessage[], extra: JsonSchema | object) =>
   messages.reduce((sum, message) => sum + estimateMessage(message), 0) + estimate(extra);
 
-/** How many more calls may be made with this prompt. Zero means stop. */
+/** How many more calls may be made with this prompt, should all but the last one fail. Zero means stop. */
 export function callsLeft(usage: Usage, promptTokens: number, phase: "collect" | "analyse"): number {
   const kept = phase === "collect" ? { calls: ANALYSIS_CALLS, tokens: ANALYSIS_TOKENS } : { calls: 0, tokens: 0 };
-  if (usage.tokens + promptTokens + MAX_OUTPUT_TOKENS + kept.tokens > MAX_TOKENS) return 0;
-  return Math.max(0, MAX_CALLS - kept.calls - usage.calls);
+  const tokens = MAX_TOKENS - kept.tokens - usage.tokens - MAX_OUTPUT_TOKENS;
+  return Math.max(0, Math.min(MAX_CALLS - kept.calls - usage.calls, Math.floor(tokens / promptTokens)));
 }
 
-export function addUsage(usage: Usage, reply: ChatReply & { calls: number }, promptTokens: number): Usage {
+/** Adds what one step spent, failed attempts included. `reply` is null when all of them failed. */
+export function addUsage(usage: Usage, { calls, reported }: Spent, promptTokens: number, reply: ChatReply | null): Usage {
+  const input = reported.reduce((sum, one) => sum + one.input, 0);
+  const output = reported.reduce((sum, one) => sum + one.output, 0);
+  const unreported = calls - reported.length;
   return {
-    calls: usage.calls + reply.calls,
-    tokens: usage.tokens + (reply.usage ? reply.usage.input + reply.usage.output : promptTokens + estimateMessage(reply.message)),
-    input: usage.input + (reply.usage?.input ?? 0),
-    output: usage.output + (reply.usage?.output ?? 0),
-    callsWithoutUsage: usage.callsWithoutUsage + (reply.usage ? 0 : 1),
+    calls: usage.calls + calls,
+    tokens: usage.tokens + input + output + unreported * promptTokens + (reply && !reply.usage ? estimateMessage(reply.message) : 0),
+    input: usage.input + input,
+    output: usage.output + output,
+    callsWithoutUsage: usage.callsWithoutUsage + unreported,
   };
 }

@@ -5,7 +5,7 @@ import { traceEntries, type StoredCall, type StoredEvent, type TraceEntry } from
 import { RUN_COLUMNS, RUN_TABLES, toItem, type RunItem } from "./list";
 
 export type Trace = RunItem & {
-  /** Model replies without a token count. */
+  /** Failed calls included. */
   callsWithoutUsage: number;
   /** In the order in which they happened. */
   entries: TraceEntry[];

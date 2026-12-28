@@ -3,6 +3,8 @@ import { z } from "zod";
 import { canEmbed, EmbeddingError, embedQuery } from "@/server/ai/embeddings";
 import type { JsonSchema } from "@/server/ai/chat";
 import { pool } from "@/server/db/privileged";
+import { RECORDED_EXAMPLE } from "@/server/evidence/recorded";
+import { isAround, momentOf } from "@/server/incidents/around";
 import { maskText } from "@/server/intake/mask";
 import { findPassages } from "@/server/knowledge/search";
 import type { NewEvidence } from "./store";
@@ -58,7 +60,8 @@ export const TOOLS = {
   search_logs: tool(
     `Logs from ${LOG_MINUTES.before} minutes before the incident opened to ${LOG_MINUTES.after} minutes after it. ` +
       `Returns at most ${LOGS}, those closest to the opening. Without arguments it covers every service and level: ` +
-      "start like that, because healthy services and info logs often hold the decisive fact.",
+      "start like that, because healthy services and info logs often hold the decisive fact. The times are those of each app. " +
+      "Logs whose time is far from the opening are included when they arrived close to it: that app's clock is wrong, or its logs came late.",
     z.strictObject({
       service,
       minimum_level: z.enum(LEVELS).optional().describe("Leaves out less serious logs."),
@@ -68,15 +71,17 @@ export const TOOLS = {
     }),
     async ({ workspaceId, projectId, openedAt }, input) => {
       const { rows } = await pool().query(
-        `select id, service, level, left(message, ${MAX_LOG + 1}) as message, attributes, occurred_at
-         from public.log_events
-         where workspace_id = $1 and project_id = $2 and occurred_at between $3 and $4
-           and ($5::text is null or service = $5) and level = any ($6)
-           and ($7::text is null or strpos(lower(message || ' ' || attributes::text), lower($7)) > 0)
-         order by abs(extract(epoch from occurred_at - $8::timestamptz)), id limit ${LOGS + 1}`,
-        [workspaceId, projectId, minutes(openedAt, -(input.minutes_before ?? LOG_MINUTES.before)),
+        `select l.id, l.service, l.level, left(l.message, ${MAX_LOG + 1}) as message, l.attributes, l.occurred_at
+         from public.log_events l
+         where l.workspace_id = $1 and l.project_id = $2 and ${isAround("l", "$3", "$4")}
+           -- Of the moment, which goes by the full window. Otherwise a whole batch would match by its arrival.
+           and ${momentOf("l", "$3", "$4")} >= $9
+           and ($5::text is null or l.service = $5) and l.level = any ($6)
+           and ($7::text is null or strpos(lower(l.message || ' ' || l.attributes::text), lower($7)) > 0)
+         order by abs(extract(epoch from ${momentOf("l", "$3", "$4")} - $8::timestamptz)), l.id limit ${LOGS + 1}`,
+        [workspaceId, projectId, minutes(openedAt, -LOG_MINUTES.before),
           minutes(openedAt, LOG_MINUTES.after), input.service ?? null, LEVELS.slice(LEVELS.indexOf(input.minimum_level ?? "debug")),
-          input.text ?? null, openedAt],
+          input.text ?? null, openedAt, minutes(openedAt, -(input.minutes_before ?? LOG_MINUTES.before))],
       );
       const items = rows.map((row): NewEvidence => ({
         kind: "log",
@@ -95,10 +100,10 @@ export const TOOLS = {
     z.strictObject({ service }),
     async ({ workspaceId, projectId, openedAt }, input) => {
       const { rows } = await pool().query(
-        `select id, service, kind, reference, summary, occurred_at from public.change_events
-         where workspace_id = $1 and project_id = $2 and occurred_at between $3 and $4
-           and ($5::text is null or service = $5)
-         order by occurred_at desc, id desc limit ${CHANGES + 1}`,
+        `select c.id, c.service, c.kind, c.reference, c.summary, c.occurred_at from public.change_events c
+         where c.workspace_id = $1 and c.project_id = $2 and ${isAround("c", "$3", "$4")}
+           and ($5::text is null or c.service = $5)
+         order by ${momentOf("c", "$3", "$4")} desc, c.id desc limit ${CHANGES + 1}`,
         [workspaceId, projectId, minutes(openedAt, -CHANGE_MINUTES.before), minutes(openedAt, CHANGE_MINUTES.after),
           input.service ?? null],
       );
@@ -144,8 +149,12 @@ export const TOOLS = {
            order by f.created_at desc, f.position limit 1) f on true
          where i.workspace_id = $1 and i.project_id = $2 and i.id <> $3 and i.opened_at <= $4
            and ($5::text is null or i.service = $5)
+           -- The recorded example did not happen in this shop.
+           and not exists (
+             select 1 from public.investigations v join public.runs r on r.investigation_id = v.id and r.workspace_id = v.workspace_id
+             where v.workspace_id = i.workspace_id and v.incident_id = i.id and r.notices @> $6)
          order by i.opened_at desc, i.id desc limit ${INCIDENTS + 1}`,
-        [workspaceId, projectId, incidentId, openedAt, input.service ?? null],
+        [workspaceId, projectId, incidentId, openedAt, input.service ?? null, JSON.stringify([{ code: RECORDED_EXAMPLE }])],
       );
       const items = rows.map((row): NewEvidence => {
         const ended = row.resolved_at ?? row.closed_at;

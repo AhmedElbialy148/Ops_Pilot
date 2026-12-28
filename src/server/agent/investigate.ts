@@ -2,13 +2,16 @@ import "server-only";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { ChatError, chatModel, type ChatModel, type Timing } from "@/server/ai/chat";
 import { pool } from "@/server/db/privileged";
+import { isAround } from "@/server/incidents/around";
+import { currentResultSql } from "@/server/runs/current";
 import { COMPONENTS } from "@/server/demo-shop/vocabulary";
 import { describeRule } from "@/server/intake/intake";
+import { aiRefusal, type AiRefusal } from "./ai-use";
 import type { Emit } from "./events";
 import type { Exchange, Known } from "./context";
 import type { Finding } from "./findings";
 import { investigationGraph, startState, type AgentState } from "./graph";
-import { NO_USAGE } from "./limits";
+import { addUsage, NO_USAGE } from "./limits";
 import type { Brief } from "./prompts";
 import { questionGraph, startQuestion, type QuestionState } from "./question-graph";
 import { postgresStore, type Progress, type Store, type Write } from "./store";
@@ -18,11 +21,11 @@ const MAX_SERVICES = 50;
 /** Of earlier questions that a new one is told about. */
 const MAX_EXCHANGES = 20;
 
-/** The run cannot be started at all. */
+/** The run cannot start, or cannot go on. */
 export class AgentError extends Error {
   override name = "AgentError";
-  constructor(readonly code: "run_not_found" | "ai_not_allowed") {
-    super(`The run cannot start: ${code}`);
+  constructor(readonly code: AiRefusal) {
+    super(`The run cannot go on: ${code}`);
   }
 }
 
@@ -70,6 +73,10 @@ export async function investigate(options: InvestigateOptions): Promise<Advanced
   const graph = (run.question === null ? investigationGraph : questionGraph)({
     scope: run.scope, store, tools: options.tools ?? TOOLS, model: options.model ?? chatModel(), emit: options.emit,
     signal, simulateFailure: options.simulateFailure, timing: options.timing,
+    async requireAi() {
+      const refusal = await aiRefusal(run.scope);
+      if (refusal) throw new AgentError(refusal);
+    },
   }, checkpointer) as Graph;
   const config = { configurable: { thread_id: threadId(workspaceId, runId) }, durability: "sync" as const };
 
@@ -95,7 +102,8 @@ export async function investigate(options: InvestigateOptions): Promise<Advanced
     } catch (error) {
       if (signal?.aborted) return { status: "stopped", ...now };
       if (error instanceof ChatError) {
-        await store.saveProgress({ ...now, usage: { ...now.usage, calls: now.usage.calls + error.calls } });
+        // The run has ended, so the estimate for the limit does not matter any more.
+        await store.saveProgress({ ...now, usage: addUsage(now.usage, error, 0, null) });
       }
       throw error;
     }
@@ -115,7 +123,7 @@ type Run = {
 async function loadRun(workspaceId: string, runId: string): Promise<Run> {
   const { rows } = await pool().query(
     `select r.kind, r.question, r.investigation_id, i.id as incident_id, i.project_id, i.number, i.title, i.service, i.severity,
-            i.opened_at, i.error_threshold, i.window_minutes, p.kind as project_kind, p.ai_allowed
+            i.opened_at, i.error_threshold, i.window_minutes, p.kind as project_kind
      from public.runs r
      join public.investigations v on v.id = r.investigation_id and v.workspace_id = r.workspace_id
      join public.incidents i on i.id = v.incident_id and i.workspace_id = r.workspace_id
@@ -125,9 +133,6 @@ async function loadRun(workspaceId: string, runId: string): Promise<Run> {
   );
   const row = rows[0];
   if (!row) throw new AgentError("run_not_found");
-  const demo = row.project_kind === "demo";
-  // Checked again for every part of a run, so that turning AI use off also stops a run that has started.
-  if (!demo && !row.ai_allowed) throw new AgentError("ai_not_allowed");
   return {
     investigationId: row.investigation_id, kind: row.kind, question: row.question,
     scope: { workspaceId, projectId: row.project_id, incidentId: row.incident_id, openedAt: row.opened_at },
@@ -135,22 +140,20 @@ async function loadRun(workspaceId: string, runId: string): Promise<Run> {
       number: row.number, title: row.title, service: row.service, severity: row.severity,
       openedAt: row.opened_at.toISOString(), rule: describeRule(row.error_threshold, row.window_minutes),
     },
-    demo,
+    demo: row.project_kind === "demo",
   };
 }
 
 async function firstState({ investigationId, question, scope, brief, demo }: Run, runId: string, store: Store): Promise<Input> {
+  const around = (row: string, { before, after }: typeof LOG_MINUTES) =>
+    isAround(row, `$3::timestamptz - interval '${before} minutes'`, `$3::timestamptz + interval '${after} minutes'`);
   const { rows } = await pool().query(
     `with seen as (
-       select service, level in ('error', 'fatal') as error, 1 as log from public.log_events
-       where workspace_id = $1 and project_id = $2
-         and occurred_at between $3::timestamptz - make_interval(mins => ${LOG_MINUTES.before})
-                             and $3::timestamptz + make_interval(mins => ${LOG_MINUTES.after})
+       select l.service, l.level in ('error', 'fatal') as error, 1 as log from public.log_events l
+       where l.workspace_id = $1 and l.project_id = $2 and ${around("l", LOG_MINUTES)}
        union all
-       select service, false, 0 from public.change_events
-       where workspace_id = $1 and project_id = $2
-         and occurred_at between $3::timestamptz - make_interval(mins => ${CHANGE_MINUTES.before})
-                             and $3::timestamptz + make_interval(mins => ${CHANGE_MINUTES.after})
+       select c.service, false, 0 from public.change_events c
+       where c.workspace_id = $1 and c.project_id = $2 and ${around("c", CHANGE_MINUTES)}
      )
      select service, sum(log)::int as logs, count(*) filter (where error)::int as errors
      from seen group by service order by errors desc, logs desc, service limit ${MAX_SERVICES}`,
@@ -166,7 +169,7 @@ async function firstState({ investigationId, question, scope, brief, demo }: Run
   return startState({ ...brief, services: rows }, components);
 }
 
-/** The findings of the latest investigation that has any, and the questions that were answered before this one. */
+/** The current findings, and the questions that were answered before this one. */
 async function earlierResults(workspaceId: string, investigationId: string, runId: string): Promise<Omit<Known, "incident" | "question">> {
   const labelsOf = (relation: string) =>
     `(select coalesce(jsonb_agg(e.label order by e.kind, substr(e.label, 2)::int), '[]') from public.finding_evidence l
@@ -175,10 +178,7 @@ async function earlierResults(workspaceId: string, investigationId: string, runI
     `select f.title, f.component, f.cause_category as "causeCategory", f.qualifier, f.explanation, f.next_check as "nextCheck",
             ${labelsOf("supports")} as supporting, ${labelsOf("contradicts")} as contradicting
      from public.findings f
-     where f.workspace_id = $1 and f.run_id = (
-       select r.id from public.runs r
-       where r.workspace_id = $1 and r.investigation_id = $2 and exists (select 1 from public.findings own where own.run_id = r.id)
-       order by r.created_at desc, r.id desc limit 1)
+     where f.workspace_id = $1 and f.run_id = (${currentResultSql("$1", "$2")})
      order by f.position`,
     [workspaceId, investigationId],
   );

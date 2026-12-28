@@ -3,7 +3,7 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { Annotation, END, START, StateGraph, type BaseCheckpointSaver } from "@langchain/langgraph";
 import { askModel } from "@/server/ai/chat";
 import {
-  collectingState, collectingSteps, LIMIT_NOTICE, newFence, startCollecting, wantsTools, withNotice, type AgentDeps,
+  collectingState, collectingSteps, hasSearched, LIMIT_NOTICE, newFence, startCollecting, wantsTools, withNotice, type AgentDeps,
   type StepResult as Result,
 } from "./collecting";
 import type { Notice } from "./events";
@@ -64,7 +64,7 @@ export function investigationGraph(deps: AgentDeps, checkpointer: BaseCheckpoint
     return {
       update: {
         reply: reply.message.text,
-        usage: addUsage(state.usage, reply, prompt),
+        usage: addUsage(state.usage, reply, prompt, reply),
         ...(leftOut && {
           partial: true,
           notices: withNotice(state.notices, {
@@ -124,6 +124,11 @@ export function investigationGraph(deps: AgentDeps, checkpointer: BaseCheckpoint
   }
 
   async function finish(state: AgentState): Promise<StepResult> {
+    if (!hasSearched(state)) {
+      // Not the notices below: they would sound as if something had been looked at.
+      const notice: Notice = { code: "nothing_searched", message: "No search worked, so nothing is known about the cause." };
+      return { update: { partial: true, notices: withNotice(state.notices, notice) }, summary: "Finished without evidence." };
+    }
     const added: Notice[] = [];
     if (!(await store.evidence()).some((item) => item.kind === "passage")) {
       added.push({ code: "no_runbook", message: "No runbook evidence found" });

@@ -7,9 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { RECORDED_EXAMPLE } from "@/server/evidence/recorded";
-import type { Blocked, LoadedRun, Workbench } from "@/server/evidence/workbench";
+import type { Blocked, EarlierResult, LoadedRun, RunResult, Workbench } from "@/server/evidence/workbench";
 import type { StartedRun } from "@/server/runs/start";
 import { Cancel } from "./cancel";
+import { EarlierFindings } from "./earlier-findings";
 import { Findings } from "./findings";
 import styles from "./investigation.module.css";
 import { Notices } from "./notices";
@@ -44,6 +45,9 @@ export function InvestigationPanel({ incidentId, loaded }: { incidentId: string;
   const isNewer = started && started.id !== loaded.run?.id && started.createdAt > (loaded.run?.createdAt ?? "");
   const run: LoadedRun | null = isNewer ? { ...started, events: [], result: null } : loaded.run;
 
+  // Until the page's data is up to date, the run that was the latest can be the one with the findings.
+  const replaced = isNewer && loaded.run?.result?.findings.length ? { ...loaded.run, result: loaded.run.result } : null;
+
   const startForm = (label: string) => (
     <>
       <StartForm
@@ -59,7 +63,7 @@ export function InvestigationPanel({ incidentId, loaded }: { incidentId: string;
   if (run) {
     return (
       <div className={styles.panel}>
-        <RunView key={run.id} run={run} heading={heading} startForm={startForm} onSaved={onSaved} />
+        <RunView key={run.id} run={run} earlier={replaced ?? loaded.earlier} heading={heading} startForm={startForm} onSaved={onSaved} />
         {(saved || loaded.questions.ready) && (
           <Questions
             investigationId={run.investigationId} loaded={loaded.questions} runsLeft={loaded.runsLeft}
@@ -84,14 +88,14 @@ export function InvestigationPanel({ incidentId, loaded }: { incidentId: string;
 }
 
 type RunViewProps = {
-  run: LoadedRun; heading: RefObject<HTMLHeadingElement | null>; startForm: (label: string) => ReactNode;
+  run: LoadedRun; earlier: EarlierResult | null; heading: RefObject<HTMLHeadingElement | null>; startForm: (label: string) => ReactNode;
   /** The findings can be asked about now. */
   onSaved: () => void;
 };
 
-function RunView({ run, heading, startForm, onSaved }: RunViewProps) {
+function RunView({ run, earlier, heading, startForm, onSaved }: RunViewProps) {
   const router = useRouter();
-  const { progress, result, status, ended, reconnecting, unread, readAgain, refresh } = useRun(run);
+  const { progress, result, status, ended, waiting, unread, readAgain, refresh } = useRun(run);
   const active = isActive(status);
   const recorded = result?.notices.find(({ code }) => (code as string) === RECORDED_EXAMPLE);
   const notices = (result?.notices ?? progress.notices).filter((notice) => notice !== recorded);
@@ -118,7 +122,7 @@ function RunView({ run, heading, startForm, onSaved }: RunViewProps) {
   const again = status === "failed" || status === "cancelled" ? "Try again"
     : status === "completed" && result && !recorded && (result.partial || findings.length === 0) ? "Investigate again"
     : null;
-  return (
+  const panel = (
     <Panel className={styles.panel} aria-labelledby="investigation">
       <h2 id="investigation" ref={heading} tabIndex={-1} className={styles.heading}>
         Investigation <Badge tone={RUN_STATUS[status].tone}>{RUN_STATUS[status].label}</Badge>
@@ -126,8 +130,8 @@ function RunView({ run, heading, startForm, onSaved }: RunViewProps) {
       </h2>
       {/* Changes only with the stage, so that screen readers are not flooded with every search. */}
       <div role="status" className={styles.news}>
-        {!ended && <p>{unread ? "The investigation has ended." : describeState(status, progress, result && findings.length)}</p>}
-        {reconnecting && <p className={styles.warning}>Connection lost. Reconnecting…</p>}
+        {!ended && <p>{unread ? "The investigation has ended." : describeState(status, progress, result)}</p>}
+        {waiting && <p className={styles.warning}>{waiting}</p>}
       </div>
       {recorded && <p className={styles.muted}>{recorded.message}</p>}
       <Problem error={ended ?? undefined} ended={ended !== null} />
@@ -146,18 +150,21 @@ function RunView({ run, heading, startForm, onSaved }: RunViewProps) {
       {again && !ended && startForm(again)}
     </Panel>
   );
+  // Findings of its own replace the earlier ones.
+  return <>{panel}{earlier && findings.length === 0 && <EarlierFindings {...earlier} />}</>;
 }
 
-function describeState(status: LoadedRun["status"], { current, stages }: Progress, findings: number | null): string {
+function describeState(status: LoadedRun["status"], { current, stages }: Progress, result: RunResult | null): string {
   if (status === "queued") return "Waiting to start…";
   if (status === "running") {
     return current === null ? "Starting…" : `Step ${current + 1} of ${stages.length}: ${stages[current]!.name}`;
   }
   if (status === "failed") return "The investigation failed. What it had collected is kept.";
   if (status === "cancelled") return "The investigation was cancelled. What it had collected is kept.";
-  if (findings === null) return "Loading the result…";
-  return findings === 0 ? "No cause was found."
-    : `${findings} likely ${findings === 1 ? "cause" : "causes"} found.`;
+  if (!result) return "Loading the result…";
+  const count = result.findings.length;
+  if (count > 0) return `${count} likely ${count === 1 ? "cause" : "causes"} found.`;
+  return result.notices.some(({ code }) => code === "nothing_searched") ? "Nothing could be searched." : "No cause was found.";
 }
 
 const BLOCKED: Record<Blocked, true> = {

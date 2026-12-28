@@ -59,7 +59,7 @@ export function questionGraph(deps: AgentDeps, checkpointer: BaseCheckpointSaver
     return {
       update: {
         reply: reply.message.text,
-        usage: addUsage(state.usage, reply, prompt),
+        usage: addUsage(state.usage, reply, prompt, reply),
         ...(leftOut && {
           partial: true,
           notices: withNotice(state.notices, {

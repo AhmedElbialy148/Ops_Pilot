@@ -101,8 +101,9 @@ async function main() {
   } catch (error) {
     fail(`the library could not be loaded. ${error.message}`);
   }
+  // USE_BUILD=1 serves the result of `npm run build`, which is lighter and is what visitors get.
   const port = process.env.PORT ?? "3100";
-  const app = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "dev", "-p", port], {
+  const app = spawn(process.execPath, [require.resolve("next/dist/bin/next"), process.env.USE_BUILD === "1" ? "start" : "dev", "-p", port], {
     cwd: root,
     stdio: "inherit",
     env: { ...process.env, ...aiSettings(), ...dailyRuns(), ...settings },
