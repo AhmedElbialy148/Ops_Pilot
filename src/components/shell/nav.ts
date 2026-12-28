@@ -14,5 +14,5 @@ export const NAV: NavItem[] = [
   { label: "Tickets", icon: "▦", href: "/tickets" },
   { label: "Knowledge", icon: "▤", href: "/knowledge" },
   { label: "Demo shop", icon: "◪", href: "/demo-shop" },
-  { label: "Integrations (coming soon)", icon: "⌘", ownerOnly: true },
+  { label: "Integrations", icon: "⌘", href: "/integrations", ownerOnly: true },
 ];

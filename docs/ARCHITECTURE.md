@@ -80,7 +80,7 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 | Boundary | Who is on each side | How identity is established | What is validated at the boundary |
 |---|---|---|---|
 | Browser → API | Guest or owner; OpsPilot | Supabase session cookie; workspace and role come from the memberships table, never from the request | Input schema, request origin on writes, role, workspace, guest expiry, and guest creation limited per visitor address (stored only as a short-lived hash) |
-| Real app → intake API | Connected app; OpsPilot | Project key, stored only as a hash; it decides the project and workspace | Size and count limits, schema, rate, secret redaction |
+| Real app → intake API | Connected app; OpsPilot | Project key, stored only as a hash; it decides the project and workspace | The key comes first, then the rate, which is counted in the database so that it holds across servers, and only then is the body read. Size and count limits, schema, secret redaction, and limits for a day and for the space of one app. The reply never says what was detected |
 | API → database | OpsPilot; Supabase | The server uses a privileged connection, and every query names the workspace taken from the session. Row-level security is a second barrier: it limits what someone can do by using a browser's token directly against Supabase. Such tokens can only read their own workspace, never write, and cannot read key hashes | Workspace filter in every query, proven by a cross-workspace test for each operation; row-level security, proven by a test that lists all tables; foreign keys that include the workspace |
 | Agent → tools | Model output (untrusted); typed tools | The run's workspace and project are fixed by the server; the model cannot supply them | Tool allowlist, argument schema, result size |
 | Evidence → model | Logs, changes and documents (untrusted); model | — | Marked as quoted data. The safety guarantee comes from what the tools can do, not from the prompt |
@@ -170,18 +170,19 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Prompt injection in evidence | Denied tool call recorded | Denied entry in the trace | None needed; tools cannot perform the action | Agent |
 | Embedding service unavailable | Error from adapter | Keyword results with a notice | Retry later | Knowledge |
 | Intake batch retried | Repeated batch ID | Same success reply to the app | None needed | Intake |
-| Real app floods logs | Rate or size limit | 429 or 413 to the app; warning on Integrations | App slows down | Intake |
-| Cleanup does not run | Oldest expired workspace is over 2 hours old | Expired guests are still refused | Run the cleanup function by hand | Runs |
+| Real app floods logs | Limit for a minute, a day (50,000 logs) or the space of one app (about 200 MB) | 429 or 413 to the app; warning on Integrations, because failures in refused logs go unnoticed | App slows down; the owner keeps logs for fewer days | Intake |
+| OpsPilot is unreachable for an app | Timeout or refused connection in the app | Nothing in the app. `examples/send-logs` keeps the newest 1,000 logs, counts the others and tries again | Sends the same batch ID again, which is stored once | Connected app |
+| Cleanup does not run | Oldest expired workspace is over 2 hours old, or logs are older than their retention | Expired guests are still refused | Run `call private.run_hourly_jobs()` by hand | Runs |
 | Unexpected error in a run | Error in the log, with the run's ID | Progress pauses, then continues; in the end "Something went wrong" | Next segment after 5 seconds; failed after 20 segments | Runs |
 | Supabase project paused | Database unreachable | Error page with retry | Owner resumes it in the dashboard | Operations |
 
 ## Operations
 
 - Environments: local (Supabase in Docker, scripted model) and production (Vercel plus one Supabase Free project). Preview deployments must not use production credentials.
-- Deploy order: database migration first, then the app. Migrations stay compatible with the previous app version, so rolling back means redeploying that version. Guest cleanup is the only irreversible step.
+- Deploy order: database migration first, then the app. Migrations stay compatible with the previous app version, so rolling back means redeploying that version. The hourly job is irreversible: it deletes expired logs, and guest workspaces from T-018 on.
 - Health signals: `GET /api/health` (database reachable), failed-run count, daily usage, oldest expired workspace, last log time for each real app.
 - First check after deploy: enter as a guest, break the shop, see one incident.
-- Public live runs are controlled by `GUEST_RUNS_ENABLED`, off by default (D-02). `GUEST_RUNS_PER_DAY` changes the limit of 30 a day.
+- Public live runs are controlled by `GUEST_RUNS_ENABLED`, off by default (D-02). `GUEST_RUNS_PER_DAY` changes the limit of 30 a day. `PROJECT_LOGS_PER_DAY` changes the limit of 50,000 logs a day for each connected app.
 
 ## External behaviour the design relies on
 

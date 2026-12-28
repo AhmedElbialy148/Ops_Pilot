@@ -1,14 +1,29 @@
 import "server-only";
 import type { PoolClient } from "pg";
+import type { z } from "zod";
+import { env } from "@/server/db/env";
 import { ProblemError } from "@/server/http/problem";
 import { parse } from "@/server/http/validate";
 import { maskJson, maskText } from "./mask";
-import { batchSchema, MAX_CHANGES, MAX_LOGS } from "./schema";
+import { batchSchema, MAX_CHANGES, MAX_LOGS, senderSchemas } from "./schema";
 
 type Db = Pick<PoolClient, "query">;
 
 /** Raised by private.lock_project() when the project, or its workspace, was deleted. */
 const PROJECT_GONE = "P0002";
+/** Raised by private.store_batch() at the limits of a connected app. */
+const DAY_IS_FULL = "OP001";
+const PROJECT_IS_FULL = "OP002";
+
+/** Room for all that one connected app keeps, by the estimate in private.store_batch(). The free database holds 500 MB. */
+export const MAX_PROJECT_BYTES = 200 * 1024 * 1024;
+
+/** A connected app. The demo shop has none, and its limits are its own. */
+export type Sender = {
+  only: "logs" | "changes";
+  /** Of the key that came with the request. Nothing is stored if the project has another one by now. */
+  keyHash: string;
+};
 
 export type StoredBatch = {
   /** True when this project already sent this batch ID. Nothing was stored. */
@@ -22,10 +37,11 @@ export type StoredBatch = {
  * Checks a batch, masks secrets in it, stores it and applies the error rule, all or nothing.
  * The caller decides the project from a verified session or key, never from the batch.
  */
-export async function storeBatch(db: Db, projectId: string, input: unknown): Promise<StoredBatch> {
+export async function storeBatch(db: Db, projectId: string, input: unknown, sender?: Sender): Promise<StoredBatch> {
   refuseTooMany(input, "logs", MAX_LOGS);
   refuseTooMany(input, "changes", MAX_CHANGES);
-  const { batchId, logs = [], changes = [] } = parse(batchSchema, input);
+  const { batchId, logs = [], changes = [] } = parse<z.ZodType<z.output<typeof batchSchema>>>(
+    sender ? senderSchemas[sender.only] : batchSchema, input);
 
   const maskedLogs = logs.map((log) => ({
     ...log,
@@ -40,8 +56,9 @@ export async function storeBatch(db: Db, projectId: string, input: unknown): Pro
   }));
   const { rows } = await orGone(
     db.query(
-      "select duplicate, stored as accepted, opened from private.store_batch($1, $2, $3::jsonb, $4::jsonb)",
-      [projectId, batchId, JSON.stringify(maskedLogs), JSON.stringify(maskedChanges)],
+      "select duplicate, stored as accepted, opened from private.store_batch($1, $2, $3::jsonb, $4::jsonb, $5, $6, $7)",
+      [projectId, batchId, JSON.stringify(maskedLogs), JSON.stringify(maskedChanges),
+        ...(sender ? [sender.keyHash, env.projectLogsPerDay(), MAX_PROJECT_BYTES] : [null, null, null])],
     ),
   );
   return rows[0];
@@ -59,8 +76,18 @@ async function orGone<T>(query: Promise<T>): Promise<T> {
   try {
     return await query;
   } catch (error) {
-    if ((error as { code?: unknown }).code !== PROJECT_GONE) throw error;
-    throw new ProblemError("not_found", "This project no longer exists.");
+    const { code } = error as { code?: unknown };
+    if (code === PROJECT_GONE) throw new ProblemError("not_found", "This project no longer exists.");
+    if (code === DAY_IS_FULL) {
+      const wait = Math.max(1, Math.ceil((new Date().setUTCHours(24, 0, 0, 0) - Date.now()) / 1000));
+      throw new ProblemError("daily_limit_reached",
+        `This project takes at most ${env.projectLogsPerDay()} logs a day. The day ends at midnight UTC.`, { retryAfterSeconds: wait });
+    }
+    if (code === PROJECT_IS_FULL) {
+      // Expired logs are deleted every hour.
+      throw new ProblemError("storage_full", "This project has no room for more logs. Keep them for fewer days, or send less.", { retryAfterSeconds: 3600 });
+    }
+    throw error;
   }
 }
 

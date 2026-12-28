@@ -8,6 +8,51 @@ const JWT = join("ey", "JhbGciOiJub25lIn0", ".", "ey", "JzdWIiOiJleGFtcGxlIn0", 
 const PEM = join("-----BEGIN RSA PRIV", "ATE KEY-----");
 const PEM_END = join("-----END RSA PRIV", "ATE KEY-----");
 
+describe("maskText, for lists and objects printed as text", () => {
+  it.each([
+    ["a list of cookies", "headers: { 'set-cookie': [ 'sid=abc; Path=/', 'b=2' ], host: 'a' }", "headers: { 'set-cookie': '[masked]', host: 'a' }"],
+    ["an object of cookies", '{"cookies":{"sid":"abc","theme":"dark"},"user":"bob"}', '{"cookies":"[masked]","user":"bob"}'],
+    ["a list of tokens", '{"tokens":["abc","def"],"user":"bob"}', '{"tokens":"[masked]","user":"bob"}'],
+    ["nested values", '{"credentials":{"a":[{"b":"x]}"}],"c":"y"},"user":"bob"}', '{"credentials":"[masked]","user":"bob"}'],
+    ["quotes and brackets in a value", "{ secrets: [ 'it\\'s ] }', \"}\" ], a: 1 }", "{ secrets: [masked], a: 1 }"],
+    ["JSON inside a string", '{"msg":"sent {\\"tokens\\":[\\"a]\\\\\\"b\\"],\\"n\\":1}"}', '{"msg":"sent {\\"tokens\\":\\"[masked]\\",\\"n\\":1}"}'],
+    ["several lines", "{\n  cookies: {\n    sid: 'abc'\n  },\n  a: 1\n}", "{\n  cookies: [masked],\n  a: 1\n}"],
+    ["what Node.js prints for parsed cookies", "tokens: [Object: null prototype] { sid: 'abc' }, a: 1", "tokens: [masked], a: 1"],
+    ["a map and a set", "{ tokens: Set(1) { 'abc' }, secrets: Map(1) { 'a' => 'abc' }, n: 1 }", "{ tokens: [masked], secrets: [masked], n: 1 }"],
+    ["a password before an object", "password=hunter2 { user: 'bob' }", "password=[masked] { user: 'bob' }"],
+    ["a list without quotes", "passwords: [abc, def] found", "passwords: [masked] found"],
+    ["a list that was cut off", '{"tokens":["abc","de', '{"tokens":"[masked]"'],
+    ["a cookie after a bracket", "Cookie: [a]; sid=xyz", "Cookie: [masked]"],
+    ["cookies after an empty list", "Cookie: []; sid=xyz", "Cookie: [masked]"],
+    ["a password with brackets", "password=[]hunter2 password={a}b token=[", "password=[masked] password=[masked] token=[masked]"],
+    ["a header list", "rawHeaders: [ 'Host', 'a', 'Cookie', 'sid=abc', 'X-Api-Key', 'abc', 'Accept', '*/*' ]", "rawHeaders: [ 'Host', 'a', 'Cookie', '[masked]', 'X-Api-Key', '[masked]', 'Accept', '*/*' ]"],
+    ["a header as name and value", '[{"name":"Authorization","value":"abc"},{"name":"Accept","value":"*"}]', '[{"name":"Authorization","value":"[masked]"},{"name":"Accept","value":"*"}]'],
+    ["a name with a space", "DB password: hunter2", "DB password: [masked]"],
+    ["numbers in a list of passwords", "passwords: [1234]", "passwords: [masked]"],
+    ["cookies after a number and a comma", "cookies: 12, sid=abc", "cookies: [masked]"],
+    ["cookies that start with a number", "cookies: 12 sid=abc", "cookies: [masked]"],
+  ])("masks %s", (_, text, expected) => {
+    expect(maskText(text)).toBe(expected);
+    expect(maskText(expected)).toBe(expected);
+  });
+
+  it.each([
+    'missingFields: ["password","email"]',
+    '{"missingFields":["password","email"],"a":1}',
+    "Too many cookies: 12 found",
+    "Too many cookies: 12",
+    '{"cookies":12,"user":"bob"}',
+    "usage { tokens: { input: 512, output: 90 }, ms: 4 }",
+    '{"tokens":{"input":512,"output":90},"max_tokens":4096}',
+    "{ cookies: {}, tokens: [], secrets: [Object], a: 1 }",
+    "Invalid token: [object Object]",
+    "Unexpected token } in JSON at position 4",
+    "Fields [password] and {token} are required",
+  ])("leaves ordinary text alone: %s", (text) => {
+    expect(maskText(text)).toBe(text);
+  });
+});
+
 describe("maskText", () => {
   it.each([
     ["a service key", join("using sk_", "live_", FAKE, " now"), "using [masked] now"],
@@ -80,12 +125,15 @@ describe("maskText", () => {
       "password", "password=", 'password="', 'password="\\', 'password=\\"', "password='", "password=a,", "--password ", "password ",
       "authorization", "authorization: a ", "cookie:", "bearer ", "bearer aaaaa ", "sk-", "sk_a", "AKIA", "AIza", '\\"', "a,b", "pass", "api key ",
       "cookie: a=\"", '"cookie:a"', "'cookie:a", 'cookie=\\"', "basic ", "basic aaaa ", "token: jwt ", "token: expired", "tokens: 1", "jwt a",
+      "password:[", "password:{", "tokens:[]", "tokens:[1],", "tokens:{", "cookies: 1 ", "cookies: {}", "cookies: {'", "secrets:['a", 'tokens:["\\', 'tokens:[\\\\"',
+      "token: Set(1) ", "token: [Object: ", "token: [Object] ", "'Cookie', '", "'Cookie', ", '"x-a-key","value":', "'x-", "[", '{"', "cookies:\n", "= cookies: 1",
     ];
     for (const seed of seeds) {
       const text = seed.repeat(Math.ceil(8_000 / seed.length)).slice(0, 8_000);
       const start = performance.now();
       maskText(text);
       maskText(`password=${text}`);
+      maskText(`tokens: [${text}`);
       expect(performance.now() - start, seed).toBeLessThan(250);
     }
   });
@@ -106,6 +154,16 @@ it("masks lists of cookies and tokens, and headers given as names and values", (
     list: [{ name: "Cookie", value: "[masked]" }, { Key: "password", Value: "[masked]" }, { name: "Accept", value: "*/*" }],
     args: ["run", "--password", "[masked]", "--verbose"],
     usage: { tokens: { input: 512, output: 90 }, maxTokens: 4096 },
+  });
+});
+
+it("masks attributes whose name has a space, and leaves lists of field names", () => {
+  expect(maskJson({
+    "DB password": "abc", "session cookie": "sid=1", list: [{ name: "Admin password", value: "abc" }], "password policy": "8 characters",
+    missingFields: ["password", "email"], required: ["token", "name"], pair: ["password", "abc"], cookies: 12, notes: ["Reset the password", "Try again"],
+  })).toEqual({
+    "DB password": "[masked]", "session cookie": "[masked]", list: [{ name: "Admin password", value: "[masked]" }], "password policy": "8 characters",
+    missingFields: ["password", "email"], required: ["token", "name"], pair: ["password", "[masked]"], cookies: 12, notes: ["Reset the password", "Try again"],
   });
 });
 

@@ -119,7 +119,7 @@ describe("GET /api/incidents", () => {
     const id = await openIncident();
     expect((await read()).items).toEqual([{
       id, number: 1, title: "Repeated errors in checkout", service: "checkout", severity: "high", status: "open",
-      openedAt: expect.stringMatching(/Z$/),
+      openedAt: expect.stringMatching(/Z$/), project: { id: project, name: "Demo shop", kind: "demo" },
     }]);
   });
 
@@ -139,6 +139,8 @@ describe("GET /api/incidents", () => {
     ["cursor", `cursor=${cursor(["2026-02-30T00:00:00.000000Z", randomUUID()])}`],
     ["cursor", `cursor=${cursor(["2026-02-20T00:00:00.000000Z", "1 or 1=1"])}`],
     ["cursor", `cursor=${cursor(["infinity", randomUUID()])}`],
+    ["project", "project=mine"],
+    ["project", "project="],
     ["workspaceId", `workspaceId=${randomUUID()}`],
   ])("answers 422 naming %s for %s", async (field, query) => {
     const reply = await list(query);
@@ -176,7 +178,9 @@ describe("GET /api/incidents/{id}", () => {
     });
     expect(body.logs.items.map((line: { message: string }) => line.message)).toEqual(["early", ...Array(10).fill("Request failed"), "late"]);
     expect(body.changes.items.map((line: { summary: string }) => line.summary)).toEqual(["here", "elsewhere"]);
-    expect(JSON.stringify(body)).not.toMatch(/workspace|fingerprint|project|actor/i);
+    expect(body.project).toEqual({ id: project, name: "Demo shop", kind: "demo" });
+    expect(JSON.stringify(body)).not.toMatch(/workspace|fingerprint|actor/i);
+    for (const secret of [guest.workspaceId, guest.userId]) expect(JSON.stringify(body)).not.toContain(secret);
   });
 
   it.each([["3 hours behind", -180], ["3 hours ahead", 180]])("has the logs and changes of an app whose clock is %s, and so do the agent's searches", async (_, offset) => {
@@ -441,7 +445,7 @@ describe("changes that overlap", () => {
 describe("the command center", () => {
   it("counts active incidents, puts critical ones first and lists the latest activity", async () => {
     const { overview } = await import("@/server/incidents/overview");
-    expect(await overview(guest)).toEqual({ total: 0, exampleId: null, open: 0, investigating: 0, critical: 0, attention: [], activity: [] });
+    expect(await overview(guest)).toEqual({ total: 0, projects: 1, exampleId: null, open: 0, investigating: 0, critical: 0, attention: [], activity: [] });
     const all = await seedIncidents(pool(), guest.workspaceId, 48);
     const id = await openIncident();
     await move(id, "open", "investigating");

@@ -24,7 +24,7 @@ export default async function OverviewPage() {
 }
 
 async function Incidents({ session }: { session: Session }) {
-  const { total, exampleId, open, investigating, critical, attention, activity } = await overview(session);
+  const { total, projects, exampleId, open, investigating, critical, attention, activity } = await overview(session);
   // The recorded example is not something that happened here.
   if (total === (exampleId ? 1 : 0)) {
     return (
@@ -74,7 +74,7 @@ async function Incidents({ session }: { session: Session }) {
                 <p>{describeEvent(event)}</p>
                 <p className={`${shared.muted} ${shared.outside}`}>
                   <Link href={`/incidents/${incident.id}`} prefetch={false}>Incident #{incident.number}</Link>
-                  {" "}· {incident.service} · <Time at={event.at} />
+                  {" "}· {projects > 1 && `${incident.project.name} · `}{incident.service} · <Time at={event.at} />
                 </p>
               </li>
             ))}

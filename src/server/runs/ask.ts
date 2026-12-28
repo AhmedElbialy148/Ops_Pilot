@@ -55,7 +55,7 @@ export async function askQuestion(
       throw new ProblemError("state_conflict", "Another question is being answered. Wait until it has ended.", { current: toSummary(active) });
     }
     if (found.kind !== "demo" && !found.ai_allowed) {
-      throw new ProblemError("ai_not_allowed", "Turn on AI use for this project first.");
+      throw new ProblemError("ai_not_allowed", "AI investigations of connected apps are not available yet.");
     }
 
     if (viewer.role !== "owner") await countGuestRun(db, workspaceId, workspace.runs_used);

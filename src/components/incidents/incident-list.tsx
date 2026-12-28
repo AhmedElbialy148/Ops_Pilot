@@ -12,7 +12,7 @@ export function IncidentList({ items, label }: { items: QueueItem[]; label: stri
           <span className={styles.what}>
             {/* Not prefetched: a full page of rows would send 50 requests. */}
             <Link className={styles.title} href={`/incidents/${item.id}`} prefetch={false}>{item.title}</Link>
-            <span className={styles.muted}>#{item.number} · {item.service}</span>
+            <span className={styles.muted}>#{item.number} · {item.project.name} · {item.service}</span>
           </span>
           <span className={styles.when}><Time at={item.openedAt} /></span>
           <span className={styles.status}><StatusBadge status={item.status} /></span>

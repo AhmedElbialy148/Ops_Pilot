@@ -11,6 +11,8 @@ erDiagram
     WORKSPACE ||--o{ PROJECT : owns
     PROJECT ||--o{ LOG_EVENT : receives
     PROJECT ||--o{ CHANGE_EVENT : receives
+    PROJECT ||--o{ INTAKE_DAY : counts
+    PROJECT ||--o| INTAKE_MINUTE : counts
     PROJECT ||--o{ INCIDENT : raises
     INCIDENT ||--o{ INCIDENT_EVENT : records
     INCIDENT ||--o| INVESTIGATION : has
@@ -31,6 +33,7 @@ erDiagram
         uuid workspace_id FK
         text kind
         text key_hash UK
+        timestamptz last_log_at
         int log_retention_days
         bool ai_allowed
         text ai_consent_provider
@@ -46,6 +49,17 @@ erDiagram
         bigint id PK
         uuid project_id FK
         text reference
+    }
+    INTAKE_DAY {
+        uuid project_id PK, FK
+        date day PK
+        int logs
+        bigint bytes
+    }
+    INTAKE_MINUTE {
+        uuid project_id PK, FK
+        int requests
+        text refusal
     }
     INCIDENT {
         uuid id PK
@@ -154,8 +168,10 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Entity | Business key | Tenant scope | Owner (who creates or deletes) | Mutable after creation? | Notes |
 |---|---|---|---|---|---|
 | Workspace | — | itself | Auth creates; cleanup deletes guests | No | `kind`: guest, owner. Guests have `expires_at` |
-| Project | name per workspace | workspace | Auth seeds the demo shop; owner creates real ones | Yes | `kind`: demo, real. Holds the detection threshold and window |
+| Project | name per workspace | workspace | Auth seeds the demo shop; owner creates real ones | Yes | `kind`: demo, real. Holds the detection threshold (1–1,000) and window (1–60 minutes). Only a real project can have a key: its SHA-256 hash, its first 12 characters to recognise it, and when it was made |
 | Log event, change event | batch ID per project | workspace | Intake | No | Redacted before insert |
+| Intake day | project and day (UTC) | workspace | Intake | Counts only | Logs, errors, changes and an estimate of their space, for the limits of a connected app and the Integrations screen. Kept for 31 days |
+| Intake minute | project | workspace | Intake | Counts only | Requests with the project's key in the current minute, and the last refusal. A table of its own, so that counting never waits for a batch |
 | Incident | number per workspace | workspace | Intake function | Status only | Active statuses: open, investigating. `fingerprint` is the service plus the rule, never the message, so one failure with several messages is one incident |
 | Investigation | incident | workspace | Runs | No | Groups the runs and evidence of one incident |
 | Run | — | workspace | Runs; the agent updates only `answer`, `partial`, `notices` and the counters | Status, lease, counters, answer once | One LangGraph thread per run. `kind`: initial, follow_up. A follow-up holds its `question`, with secrets masked, and its `answer`, which is saved once. An initial run has neither. Status: queued, running, waiting_approval, completed, failed, cancelled. A `partial` flag marks incomplete evidence, and `notices` says what the reader must know. Token counts are null when no provider reported them, and incomplete when `calls_without_usage` is above zero. That number includes failed calls |
@@ -168,7 +184,7 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Approval | run | workspace | Agent creates; a person decides | Decision only, once | Holds the exact title and body and their SHA-256 hash. Status: pending, approved, denied, expired, cancelled. A person and a time are saved for approved and denied only, and a denial has a reason. `expires_at` is 24 hours after it was made. Expiry is applied when the approval is read or decided, and by the hourly job |
 | Ticket | approval; number per workspace | workspace | `private.create_ticket` creates; members edit | Yes | Title and body are copied from the approval. Status: open, in_progress, done. `position` orders each column, then `id`; a new ticket goes to the end of open. `version` goes up with each edit, and so also counts them for the limits on changes |
 | Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried |
-| Audit event | — | workspace | All modules | No | Sign-ins, decisions, key changes. `subject_id` is what it was about, such as an approval. Denied tools are recorded as tool calls |
+| Audit event | — | workspace | All modules | No | Sign-ins, decisions, and projects created, changed, given or denied a key, and deleted. `subject_id` is what it was about, such as an approval. Denied tools are recorded as tool calls |
 | Guest creation attempt | — | — | Auth | No | Keyed hash of the visitor's address and a time, for the hourly limit |
 | Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces, as `usage_counters.guest_runs`. The per-workspace limits are lifetime counts on the workspace and are deleted with it. A run that failed because of the AI provider is taken off the workspace's count, once, but not off the day's |
 
@@ -182,7 +198,7 @@ Every workspace-owned table carries `workspace_id`, and child foreign keys inclu
 | I-13 | A member cannot write any row directly, even in their own workspace (R-02, R-09, R-14) | No insert, update or delete rights for browser roles; key hashes not readable | Guest extends their own `expires_at` or sets their role to owner | Permission denied | `isolation` (planned) |
 | I-02 | An expired guest has no access (R-14) | Security policies check `expires_at > now()` | Request at 24 h 1 s | 401 | `isolation` (planned) |
 | I-03 | One active incident per project and fingerprint (R-03) | Partial unique index while status is open or investigating; insert or update in one statement | Two batches cross the threshold together | None; the second updates | `detection` (planned) |
-| I-04 | A batch is stored once (R-13) | Unique (project, batch ID), inserted in the same transaction as its logs | App retries after a timeout | 202, same reply | `intake` (planned) |
+| I-04 | A batch is stored once (R-13) | Unique (project, batch ID), inserted in the same transaction as its logs | App retries after a timeout | 202 with `duplicate: true` | `intake` |
 | I-05 | One active run of each kind per investigation (R-05) | Partial unique index on investigation and kind while status is queued, running or waiting_approval | Double-clicked Start; two questions at once | 200 with the active run; 409 for a question | `runs`, `follow-up` |
 | I-06 | One server advances a run (R-07) | Lease taken by conditional update that raises `segment`; each write, checkpoints included, first locks the run and checks segment, status and lease time | A slow server wakes after its lease expired | None; it stops | `resume` |
 | I-07 | Findings and answers cite evidence from their own investigation (R-06, R-08) | Foreign keys include the investigation | Model invents an evidence ID | Finding or answer dropped | `citations`, `follow-up` |
@@ -190,7 +206,9 @@ Every workspace-owned table carries `workspace_id`, and child foreign keys inclu
 | I-09 | One ticket per approved approval (R-09) | Unique `approval_id`; only `private.create_ticket` creates one, with the run locked, and it requires status approved | Ticket step repeats | None; returns the existing ticket | `approvals`, `resume` |
 | I-10 | Guest limits hold under concurrency (R-14) | Conditional counter increments in the same transaction as the new run | Two starts with one run left | 429 | `limits` |
 | I-11 | A ticket move is based on the current version (R-10) | Conditional update on `version` | Two tabs move one card | 409 | `tickets` |
-| I-12 | A real project has a chosen retention (R-13) | Check: kind is demo, or retention is between 1 and 30 | Project created without a choice | 422 | `projects` (planned) |
+| I-12 | A real project has a chosen retention (R-13) | Check: kind is demo, or retention is between 1 and 30 | Project created without a choice | 422 | `projects` |
+| I-14 | A key that was replaced or revoked stores nothing (R-13) | `private.store_batch` compares the hash again once the project is locked, and changing the key takes the same lock | The key is replaced while a body is still arriving | 401 | `intake` |
+| I-15 | The limits of a connected app hold for requests that arrive together (R-13) | One conditional upsert counts requests; logs and space are checked while the project is locked | 70 requests at once | 429 | `intake` |
 
 Concurrency timeline for I-03, threshold 10, with 6 errors already stored:
 
@@ -204,6 +222,8 @@ Without the lock, two batches of 2 errors could each count 8 and miss the thresh
 
 Lock order for every change to a project's incidents: workspace (shared), project, incident. `private.lock_project` takes the first two, so batches, status changes and deletions cannot deadlock. A ticket move takes the workspace (shared), then an advisory lock for the workspace's ticket order, then the ticket. It renumbers only the target column and raises only the moved ticket's version.
 
+Deleting a project (`private.delete_project`) takes the workspace (shared), the project (for update), then the advisory lock of the workspace's ticket order, and only then deletes. Without the last lock, a ticket move that renumbers a column and the deletion could each hold a ticket that the other needs. The project comes before that lock because `private.create_ticket` asks for it while it holds the project. Logs, changes and batch IDs go first, in batches of 10,000, because a million rows take longer than one statement may run.
+
 `private.lock_run` starts every write for a run. It locks the workspace, the project and the incident (all shared) and then the run; whoever adds evidence then locks the investigation, and whoever decides about a proposal or creates its ticket then locks the approval. So the whole order is workspace, project, incident, run, approval. It returns the run, so that the caller can compare the segment before writing.
 
 Starting a run locks the workspace for update first, then the project and the incident. A question changes no incident, so it locks only the workspace and then the investigation (shared). That puts the starts of one workspace in a row, so the checks for an active run and for runs left cannot be passed twice. The day's counter comes last, because all guests share it. Ending a run that is given back also locks the workspace for update before the run.
@@ -211,6 +231,8 @@ Starting a run locks the workspace for update first, then the project and the in
 Ticket numbers are taken under an advisory lock for the workspace (`ticket_number:<workspace>`), after the approval was locked. Whatever changes the `position` of tickets should take the same lock.
 
 `private.close_abandoned_runs()` is a procedure, so that each run is closed in a transaction of its own. Call it outside a transaction. T-018 schedules it.
+
+`private.run_hourly_jobs()` is what `pg_cron` calls every hour, at minute 7. It is a procedure too, and calls `private.delete_expired_data()`, which deletes at most 5,000 rows in each transaction and skips rows that are locked, so that it never holds up intake. T-018 adds its work by replacing `run_hourly_jobs`; the schedule stays.
 
 Concurrency timeline for I-08:
 
@@ -239,10 +261,10 @@ Concurrency timeline for I-08:
 | Entity | Delete type | Retention | Dependents on delete | Personal data fields |
 |---|---|---|---|---|
 | Guest workspace | Hard | 24 hours (D-07); the hourly job deletes it soon after | All rows cascade. Agent checkpoints and the anonymous user are deleted by the same job | Anonymous user ID |
-| Demo logs in the owner workspace | Hard | 7 days | Evidence snapshots remain | None |
-| Real app logs and changes | Hard | Chosen per project, 1–30 days (D-17) | Evidence snapshots remain until the incident or project is deleted | Possible in log text; recognised secrets are masked |
+| Demo logs in the owner workspace | Hard | 7 days by time of arrival, by the hourly job. Changes and batch IDs stay | Evidence snapshots remain | None |
+| Real app logs and changes | Hard | Chosen per project, 1–30 days by time of arrival (D-17), by the hourly job | Evidence snapshots remain until the incident or project is deleted | Possible in log text; recognised secrets are masked |
 | Intake batch IDs | Hard | Real projects: 7 days, longer than any client retries. Guests: until the workspace is deleted, because they count towards the failure limit | None | None |
-| Real project | Hard, by the owner | Until deleted | Logs, incidents, investigations, approvals, tickets, checkpoints | As above |
+| Real project | Hard, by the owner | Until deleted | Logs, counts, incidents, investigations, approvals, tickets, checkpoints. Entries in the audit events remain | As above |
 | Approvals and tickets | Hard, with their incident | As long as the incident | A deleted approval takes its ticket with it | ID of the person who decided; possible in the text of a reason |
 | Guest creation attempts | Hard | 1 hour; older rows are deleted on each new attempt and by the hourly job from T-018 | None | Keyed hash of a network address |
 | Usage counters | None | Kept; one small row per day | None | None |

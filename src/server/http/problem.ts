@@ -17,6 +17,7 @@ export const PROBLEMS = {
   validation: [422, "Invalid input"],
   run_limit_reached: [429, "Run limit reached"],
   daily_limit_reached: [429, "Daily limit reached"],
+  storage_full: [429, "Storage limit reached"],
   rate_limited: [429, "Too many requests"],
   internal: [500, "Something went wrong"],
   provider_unavailable: [503, "Service unavailable"],

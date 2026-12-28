@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
-import type { Incident, IncidentLink } from "@/server/incidents/incident";
+import type { IncidentLink, IncidentOfProject } from "@/server/incidents/incident";
 import type { StatusConflict } from "@/server/incidents/status";
 import type { Status } from "@/server/incidents/vocabulary";
 import type { ReportState } from "@/server/reports/data";
@@ -16,7 +16,7 @@ import { describeEvent, STATUS } from "./words";
 
 type Result = {
   /** The incident as the last reply described it. */
-  reply?: Incident;
+  reply?: IncidentOfProject;
   news?: string;
   error?: string;
   active?: IncidentLink;
@@ -26,7 +26,7 @@ type Result = {
   retry?: Status;
 };
 
-type Props = { initial: Incident; report: ReportState; investigation: ReactNode; changes: ReactNode; logs: ReactNode };
+type Props = { initial: IncidentOfProject; report: ReportState; investigation: ReactNode; changes: ReactNode; logs: ReactNode };
 
 /** The page of one incident. A status change here updates the status and timeline at once, and the rest a moment later. */
 export function IncidentView({ initial, report, investigation, changes, logs }: Props) {
@@ -68,7 +68,7 @@ export function IncidentView({ initial, report, investigation, changes, logs }: 
         <h1 className={styles.outside}>{incident.title}</h1>
         <p className={styles.badges}>
           <SeverityBadge severity={incident.severity} />
-          <span className={`${styles.muted} ${styles.outside}`}>{incident.service}</span>
+          <span className={`${styles.muted} ${styles.outside}`}>{incident.project.name} · {incident.service}</span>
         </p>
         <ExportReport incidentId={incident.id} report={report} />
       </header>

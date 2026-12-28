@@ -193,7 +193,7 @@ test("the owner reaches the same workspace each time and sees Integrations", asy
 
 async function expectOwnerScreen(page: Page) {
   await expect(page).toHaveURL("/overview");
-  await expect(page.getByRole("navigation").getByText("Integrations (coming soon)")).toBeVisible();
+  await expect(page.getByRole("navigation").getByRole("link", { name: "Integrations" })).toHaveAttribute("href", "/integrations");
   await expect(page.getByText(/Demo ends/)).toHaveCount(0);
 }
 

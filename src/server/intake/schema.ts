@@ -63,6 +63,12 @@ export const batchSchema = z.strictObject({
   changes: z.array(change).min(1).optional(),
 });
 
+/** What each endpoint of a connected app accepts. */
+export const senderSchemas = {
+  logs: batchSchema.omit({ changes: true }).required({ logs: true }),
+  changes: batchSchema.omit({ logs: true }).required({ changes: true }),
+};
+
 export type Batch = z.input<typeof batchSchema>;
 export type LogInput = z.input<typeof log>;
 export type ChangeInput = z.input<typeof change>;

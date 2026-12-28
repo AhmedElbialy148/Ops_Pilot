@@ -58,7 +58,7 @@ export async function startRun(
       throw new ProblemError("state_conflict", "This incident is closed, so it cannot be investigated any more.");
     }
     if (found.kind !== "demo" && !found.ai_allowed) {
-      throw new ProblemError("ai_not_allowed", "Turn on AI use for this project first.");
+      throw new ProblemError("ai_not_allowed", "AI investigations of connected apps are not available yet.");
     }
 
     await db.query(

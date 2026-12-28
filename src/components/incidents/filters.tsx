@@ -8,7 +8,7 @@ import styles from "./incidents.module.css";
 import { SEVERITY, STATUS } from "./words";
 
 /** An empty text means no filter. */
-export type Filters = { service: string; severity: string; status: string };
+export type Filters = { project: string; service: string; severity: string; status: string };
 
 const QUEUE_HEADING = "queue";
 
@@ -22,7 +22,7 @@ export function QueueLink(props: ComponentProps<typeof Link>) {
 }
 
 /** The filters live in the address, so a filtered queue survives a reload and can be shared. */
-export function FilterForm({ filters, services }: { filters: Filters; services: string[] }) {
+export function FilterForm({ filters, services, projects }: { filters: Filters; services: string[]; projects: { id: string; name: string }[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [draft, setDraft] = useState(filters);
@@ -52,9 +52,14 @@ export function FilterForm({ filters, services }: { filters: Filters; services: 
   // A shared link can name a service that has no incidents here.
   const known = !filters.service || services.includes(filters.service) ? services : [filters.service, ...services];
 
+  const hasChoice = projects.length > 1;
+  const unknown = filters.project && !projects.some(({ id }) => id === filters.project) ? [[filters.project, "Another app"] as [string, string]] : [];
+
   return (
     // The action makes it work before the page is interactive too.
     <form role="search" aria-label="Filter incidents" action="/incidents" onSubmit={apply} className={styles.filters}>
+      {(hasChoice || unknown.length > 0) &&
+        select("project", "App", [...unknown, ...projects.map(({ id, name }): [string, string] => [id, name])])}
       {select("severity", "Severity", Object.entries(SEVERITY).map(([value, { label }]) => [value, label]))}
       {select("status", "Status", Object.entries(STATUS).map(([value, { label }]) => [value, label]))}
       {select("service", "Service", known.map((name) => [name, name]))}

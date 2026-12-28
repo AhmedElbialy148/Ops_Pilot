@@ -17,10 +17,18 @@ function required(name: string): string {
   return value;
 }
 
+/** A whole number that may be left out. Anything else that is set is ignored. */
+function wholeNumber(name: string, usual: number): number {
+  const value = process.env[name] ?? "";
+  return /^\d{1,9}$/.test(value) ? Number(value) : usual;
+}
+
 export const env = {
   supabaseUrl: () => required("NEXT_PUBLIC_SUPABASE_URL"),
   publishableKey: () => required("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"),
   secretKey: () => required("SUPABASE_SECRET_KEY"),
   databaseUrl: () => required("DATABASE_URL"),
   addressHashSecret: () => required("ADDRESS_HASH_SECRET"),
+  /** What one connected app may send in a day (UTC). */
+  projectLogsPerDay: () => wholeNumber("PROJECT_LOGS_PER_DAY", 50_000),
 };

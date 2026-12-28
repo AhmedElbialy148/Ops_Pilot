@@ -47,7 +47,7 @@ export function StartForm({ action, pending, label, blocked, runsLeft, demo, exa
 
 const REASON: Record<Blocked, string> = {
   state_conflict: "This incident is closed, so it cannot be investigated any more.",
-  ai_not_allowed: "AI use is off for this project, so its logs are not sent to an AI provider. Turn it on for the project to start an investigation.",
+  ai_not_allowed: "AI use is off for this project: AI investigations of connected apps are not available yet, so its logs are not sent to an AI provider. The logs and changes around the failure are on this page.",
   guest_runs_disabled: "Live investigations are off for guests right now.",
   run_limit_reached: "You have used all investigations of this demo.",
   daily_limit_reached: "Today's demo investigations are used up. Try again after midnight UTC.",

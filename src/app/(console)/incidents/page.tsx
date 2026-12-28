@@ -8,7 +8,7 @@ import { Loading } from "@/components/incidents/loading";
 import { Panel } from "@/components/ui/panel";
 import { requirePageSession } from "@/server/auth/session";
 import { ProblemError } from "@/server/http/problem";
-import { incidentServices, listIncidents } from "@/server/incidents/queue";
+import { incidentProjects, incidentServices, listIncidents } from "@/server/incidents/queue";
 
 export const metadata: Metadata = { title: "Incidents" };
 
@@ -31,9 +31,10 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
 async function Queue({ workspaceId, query }: { workspaceId: string; query: Query }) {
   // Other parameters, such as those that mail programs add to links, are ignored.
   const input = Object.fromEntries(
-    ["service", "severity", "status", "cursor"].flatMap((name) => (query[name] ? [[name, query[name]]] : [])),
+    ["project", "service", "severity", "status", "cursor"].flatMap((name) => (query[name] ? [[name, query[name]]] : [])),
   );
-  const [services, queue] = await Promise.all([
+  const [projects, services, queue] = await Promise.all([
+    incidentProjects(workspaceId),
     incidentServices(workspaceId),
     listIncidents(workspaceId, input).catch((error: unknown) => {
       if (error instanceof ProblemError && error.code === "validation") return null;
@@ -54,13 +55,13 @@ async function Queue({ workspaceId, query }: { workspaceId: string; query: Query
   }
 
   const text = (name: keyof Filters) => (queue && typeof chosen[name] === "string" ? chosen[name] : "");
-  const filters: Filters = { service: text("service"), severity: text("severity"), status: text("status") };
+  const filters: Filters = { project: text("project"), service: text("service"), severity: text("severity"), status: text("status") };
   const older = queue?.nextCursor && new URLSearchParams({ ...(chosen as Record<string, string>), cursor: queue.nextCursor });
   const newest = new URLSearchParams(chosen as Record<string, string>);
   const shown = queue?.items.length ?? 0;
   return (
     <>
-      <FilterForm filters={filters} services={services} />
+      <FilterForm filters={filters} services={services} projects={projects} />
       <Panel className={styles.stack} aria-labelledby="queue">
         <div className={styles.top}>
           <QueueHeading>Incident queue</QueueHeading>

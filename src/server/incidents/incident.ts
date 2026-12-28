@@ -5,7 +5,7 @@ import { pool } from "@/server/db/privileged";
 import { ProblemError } from "@/server/http/problem";
 import { describeRule } from "@/server/intake/intake";
 import { isAround, momentOf } from "./around";
-import { MOVES, type Severity, type Status, type Viewer } from "./vocabulary";
+import { MOVES, projectSql, type ProjectRef, type Severity, type Status, type Viewer } from "./vocabulary";
 
 type Db = Pick<PoolClient, "query">;
 
@@ -47,6 +47,8 @@ export type Incident = {
   timeline: { items: IncidentEvent[]; total: number };
 };
 
+export type IncidentOfProject = Incident & { project: ProjectRef };
+
 export type Evidence = {
   /** Oldest first. `truncated` means only those closest to the opening are included. */
   logs: { items: LogLine[]; truncated: boolean };
@@ -63,17 +65,18 @@ export const incidentNotFound = () => new ProblemError("not_found", "Incident no
 export const isIncidentId = (id: string) => z.guid().safeParse(id).success;
 
 /** Null when it does not exist or belongs to another workspace; the two must look the same to the caller. */
-export async function findIncident(viewer: Viewer, id: string, db: Db = pool()): Promise<Incident | null> {
+export async function findIncident(viewer: Viewer, id: string, db: Db = pool()): Promise<IncidentOfProject | null> {
   if (!isIncidentId(id)) return null;
   // One statement, so that the status and the timeline are from the same moment.
   const { rows } = await db.query(
     `select i.id, i.number, i.title, i.service, i.severity, i.status, i.error_threshold, i.window_minutes,
-            i.opened_at, i.resolved_at, i.closed_at, before.id as previous_id, before.number as previous_number,
+            i.opened_at, i.resolved_at, i.closed_at, ${projectSql("p")} as project, before.id as previous_id, before.number as previous_number,
             (select jsonb_agg(e order by e.seq desc) from (
                select e.seq, e.kind, e.details, e.created_at, ${EVENT_ACTOR}
                from public.incident_events e where e.incident_id = i.id and e.workspace_id = $1
                order by e.seq desc limit ${MAX_EVENTS}) e) as events
      from public.incidents i
+     join public.projects p on p.workspace_id = i.workspace_id and p.id = i.project_id
      left join public.incidents before on before.id = i.previous_incident_id and before.workspace_id = i.workspace_id
      where i.workspace_id = $1 and i.id = $2`,
     [viewer.workspaceId, id],
@@ -83,6 +86,7 @@ export async function findIncident(viewer: Viewer, id: string, db: Db = pool()):
   const items: IncidentEvent[] = (row.events ?? []).map((event: EventRow) => toEvent(event, viewer));
   return {
     id: row.id,
+    project: row.project,
     number: row.number,
     title: row.title,
     service: row.service,

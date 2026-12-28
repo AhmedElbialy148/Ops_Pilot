@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: session, demo shop, incident, run, question, approval, ticket, report, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-28. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop, incident, run, question, approval, ticket, report, knowledge search, document list, project and intake operations are built; the rest is planned. Last changed: 2026-12-28. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -21,7 +21,7 @@ Machine-readable schema: none; this file is the contract. Request and response s
 | Rate limits | 429 with `Retry-After`, unless waiting does not help (a lifetime limit). Intake: 60 requests a minute per key | R-13, R-14 |
 | IDs and timestamps | UUIDs; RFC 3339 in UTC | — |
 
-Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, `invalid_key` 401, `forbidden` 403, `ai_not_allowed` 403, `guest_runs_disabled` 403, `not_found` 404, `state_conflict` 409, `already_decided` 409, `approval_expired` 409, `payload_changed` 409, `report_not_ready` 409, `too_large` 413, `validation` 422, `run_limit_reached` 429, `daily_limit_reached` 429, `rate_limited` 429, `internal` 500, `provider_unavailable` 503.
+Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, `invalid_key` 401, `forbidden` 403, `ai_not_allowed` 403, `guest_runs_disabled` 403, `not_found` 404, `state_conflict` 409, `already_decided` 409, `approval_expired` 409, `payload_changed` 409, `report_not_ready` 409, `too_large` 413, `validation` 422, `run_limit_reached` 429, `daily_limit_reached` 429, `storage_full` 429, `rate_limited` 429, `internal` 500, `provider_unavailable` 503.
 
 ## Operations
 
@@ -52,9 +52,10 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | report | R-12 | `GET /api/incidents/{id}/report.md` | member | own workspace | 200 | 404, 409 | None |
 | list-projects | R-13 | `GET /api/projects` | owner | own workspace | 200 | 403 | None |
 | create-project | R-13 | `POST /api/projects` | owner | own workspace | 201 | 403, 422 | Project; key returned once |
-| update-project | R-13 | `PATCH /api/projects/{id}` | owner | own workspace | 200 | 403, 404, 422 | Rule, retention or AI use |
+| update-project | R-13 | `PATCH /api/projects/{id}` | owner | own workspace | 200 | 403, 404, 422 | Name, rule or retention. AI use follows in T-016 |
 | rotate-key | R-13 | `POST /api/projects/{id}/key` | owner | own workspace | 201 | 403, 404 | Old key stops working at once |
-| delete-project | R-13 | `DELETE /api/projects/{id}` | owner | own workspace | 204 | 403, 404 | Project and its data deleted |
+| revoke-key | R-13 | `DELETE /api/projects/{id}/key` | owner | own workspace | 204 | 403, 404 | The key stops working at once, without a new one |
+| delete-project | R-13 | `DELETE /api/projects/{id}` | owner | own workspace | 204 | 403, 404, 422 | Project and its data deleted |
 | ingest-logs | R-13 | `POST /api/ingest/v1/logs` | project key | that project | 202 | 400, 401, 413, 422, 429 | Logs stored, rule applied |
 | ingest-changes | R-13 | `POST /api/ingest/v1/changes` | project key | that project | 202 | 400, 401, 413, 422, 429 | Change records stored |
 | health | — | `GET /api/health` | anyone | — | 200 | 503 | None |
@@ -63,7 +64,8 @@ Uploads up to 4 MB pass through the API, because Vercel's default request limit 
 
 ## Operations: list-incidents, get-incident, change-incident-status
 
-- **List:** filters `service`, `severity` (`critical`, `high`) and `status`. Replies `{ items, nextCursor }`.
+- **List:** filters `project` (ID), `service`, `severity` (`critical`, `high`) and `status`. Replies `{ items, nextCursor }`.
+- **Project:** each item, and the incident itself, has `project`: `id`, `name` and `kind` (`demo`, `real`).
 - **Get:** the incident with `moves` (the statuses it can go to), `previous`, `timeline { items, total }`, `logs { items, truncated }` and `changes { items, truncated }`. The timeline holds the latest 100 entries, logs at most 100 on each side of the opening, and changes at most 50. Logs and changes count as around the opening by the app's time or by the time of arrival, because an app's clock can be wrong. `at` is always the app's time. Long messages are cut and marked `messageCut`.
 - **Change status:** send `{ "status", "expectedStatus" }`, where `expectedStatus` is the status the person saw. Replies with the incident, without logs and changes. A 409 `state_conflict` carries the same shape in `current`, plus `activeIncident` when reopening is refused because a newer incident is active.
 - **Limit:** after 100 status changes an incident can only be closed; anything else gets 429 without `Retry-After`.
@@ -139,7 +141,7 @@ Location: /api/runs/1b0c5c0e-0e0b-4f0f-8d0a-2f7f6f1f9a10
 | Not signed in | 401 | `unauthenticated` | Start the demo or sign in. |
 | Another workspace's incident | 404 | `not_found` | Incident not found. |
 | Public live runs are off | 403 | `guest_runs_disabled` | Live runs are off. You can still open the sample investigation. |
-| Real project without AI use | 403 | `ai_not_allowed` | Turn on AI use for this project first. |
+| Real project without AI use | 403 | `ai_not_allowed` | AI investigations of connected apps are not available yet. |
 | `simulateFailure` on a real project | 422 | `validation` | Simulated failures work only in the demo shop. |
 | Closed incident | 409 | `state_conflict` | This incident is closed, so it cannot be investigated any more. |
 | Guest has no runs left | 429 | `run_limit_reached` | You have used all 3 demo runs. |
@@ -329,13 +331,44 @@ HTTP/1.1 200 OK
 | Changed too many times | 429 | `rate_limited` | This ticket has been changed 300 times, the most that the demo allows. It cannot be changed any more. |
 | Changed too fast in a demo | 429 | `rate_limited` | Tickets were changed too often. Try again in 12 seconds. |
 
+## Operations: list-projects, create-project, update-project, rotate-key, revoke-key, delete-project
+
+- **Authorization:** the owner only; a guest gets 403 for every one. A project of another workspace, an unknown ID and an invalid ID get the same 404.
+- **Response allowlist:** `id`, `name`, `kind` (`demo`, `real`), `createdAt`, `errorThreshold`, `windowMinutes`, `logRetentionDays` (null for the demo shop), `key` (`prefix`, `createdAt`, or null without one), `lastLogAt`, `today` (`logs`, `errors`, `changes` since midnight UTC), `limits` (`logsPerDay`, `storedBytes`, `maxBytes`; the bytes are an estimate), `refused` (`at` and `limit`: `minute`, `day` or `space`, when intake refused something in the last 24 hours, otherwise null), `activeIncidents` and `aiAllowed`. The list replies `{ items }`, without pages.
+- **Create:** `name` (1–100 characters after trimming, unique in the workspace) and `logRetentionDays` (1–30) are required. There is no default for the days. Optional: `errorThreshold` (1–1,000, usually 10) and `windowMinutes` (1–60, usually 5).
+- **Update:** at least one of the same fields. An incident keeps the rule that opened it. Shorter retention deletes older logs within about an hour.
+- **Key:** create-project and rotate-key reply with the project and `newKey`, with `Cache-Control: no-store`. No other reply contains a key, and OpsPilot keeps only its hash. Once rotate-key or revoke-key has replied, a request with the old key stores nothing, even if it was already on its way.
+- **Delete:** send `{ "name" }` with the exact name. Removes logs, incidents, investigations, tickets and agent checkpoints. An active run stops and saves nothing more. If the request breaks off, some logs may be gone and the key is revoked; send it again.
+- **Demo shop:** only its rule can be changed. Its name, retention, key and deletion get 403.
+
+```http
+POST /api/projects HTTP/1.1
+Origin: https://opspilot.example
+Content-Type: application/json
+
+{ "name": "My shop", "logRetentionDays": 7 }
+```
+
+```http
+HTTP/1.1 201 Created
+Cache-Control: private, no-store
+
+{ "id": "3f0c9a52-7f0e-4d0f-9f55-0d1c2b3a4e5f", "name": "My shop", "kind": "real",
+  "createdAt": "2026-12-28T10:00:00.000Z", "errorThreshold": 10, "windowMinutes": 5, "logRetentionDays": 7,
+  "key": { "prefix": "op_live_EXAM", "createdAt": "2026-12-28T10:00:00.000Z" },
+  "lastLogAt": null, "today": { "logs": 0, "errors": 0, "changes": 0 },
+  "limits": { "logsPerDay": 50000, "storedBytes": 0, "maxBytes": 209715200 },
+  "refused": null, "activeIncidents": 0, "aiAllowed": false, "newKey": "op_live_EXAMPLE" }
+```
+
 ## Operation: ingest-logs
 
 **Purpose:** receive logs from a connected app (R-13).
-**Authorization:** the key decides the project. A project ID in the body is rejected.
-**Input rules:** `batchId`: 1–100 characters, unique per batch. `logs`: 1–500 items, body up to 1 MB. Each log has `timestamp`, `level` (`debug`, `info`, `warn`, `error`, `fatal`), `service` (1–100), `message` (1–8,000) and optional `attributes` (up to 4 KB, nested at most 20 levels).
+**Authorization:** the key decides the project. A project ID in the body is rejected. Cookies are ignored, and no headers for other origins are sent, so a web page cannot use it.
+**Input rules:** `Content-Type: application/json`; anything else gets 400. `batchId`: 1–100 characters, unique per batch. `logs`: 1–500 items, body up to 1 MB (1,048,576 bytes). Each log has `timestamp`, `level` (`debug`, `info`, `warn`, `error`, `fatal`), `service` (1–100), `message` (1–8,000) and optional `attributes` (up to 4 KB, nested at most 20 levels).
 **Effects:** recognised secrets are masked, logs are stored and the rule is applied before the reply. Rules count by the time of arrival, so a wrong clock in the app cannot hide a failure. `fatal` counts as an error.
-**Idempotency:** a repeated `batchId` for the same project returns 202 with `duplicate: true` and stores nothing.
+**Idempotency:** a repeated `batchId` for the same project returns 202 with `accepted: 0` and `duplicate: true`, and stores nothing. IDs are remembered for 7 days.
+**Limits:** 60 requests a minute for each project, counted before the body is read, so refused bodies count too. 50,000 logs a day (UTC) for each project, or `PROJECT_LOGS_PER_DAY`. About 200 MB for all that a project keeps. A batch that does not fit is refused as a whole. A repeated batch is still answered with 202 when the day or the space is used up.
 
 ```http
 POST /api/ingest/v1/logs HTTP/1.1
@@ -358,8 +391,11 @@ HTTP/1.1 202 Accepted
 |---|---|---|---|
 | Missing, wrong or revoked key | 401 | `invalid_key` | The project key is not valid. |
 | Too many logs or bytes | 413 | `too_large` | Send at most 500 logs and 1 MB per request. |
-| Invalid log | 422 | `validation` | logs[0].level is not a known level. |
-| Over 60 requests a minute | 429 | `rate_limited` | Try again in 12 seconds. |
+| Not JSON | 400 | `bad_request` | The body is not valid JSON. |
+| Invalid log. `errors` names the first 20 | 422 | `validation` | logs.0.level: Invalid option: expected one of "debug"\|"info"\|"warn"\|"error"\|"fatal" |
+| Over 60 requests a minute | 429 | `rate_limited` | Send at most 60 requests a minute. Try again in 12 seconds. |
+| Too many logs today, with `Retry-After` until midnight UTC | 429 | `daily_limit_reached` | This project takes at most 50000 logs a day. The day ends at midnight UTC. |
+| No space left, with `Retry-After` of an hour | 429 | `storage_full` | This project has no room for more logs. Keep them for fewer days, or send less. |
 
 The reply never says whether an incident was opened, because a key can write but not read.
 
@@ -367,7 +403,7 @@ The reply never says whether an incident was opened, because a key can write but
 
 **Purpose:** receive change records such as deployments and settings changes (R-13).
 **Authorization:** as for `ingest-logs`.
-**Input rules:** `batchId` as for `ingest-logs`. `changes`: 1–50 items, body up to 256 KB. Each has `timestamp`, `service` (1–100), `kind` (`deploy`, `config`, `migration`, `other`), `reference` (1–200, such as a version or commit), `summary` (1–2,000) and optional `url` (HTTPS, shown as text and never fetched).
+**Input rules:** `batchId` as for `ingest-logs`. `changes`: 1–50 items, body up to 256 KB (262,144 bytes). Each has `timestamp`, `service` (1–100), `kind` (`deploy`, `config`, `migration`, `other`), `reference` (1–200, such as a version or commit), `summary` (1–2,000) and optional `url` (HTTPS, shown as text and never fetched).
 **Effects:** secrets are masked and the changes stored. No rule is applied, so a change never opens an incident.
 **Idempotency:** as for `ingest-logs`; batch IDs are shared between both operations.
 
@@ -388,7 +424,9 @@ HTTP/1.1 202 Accepted
 { "accepted": 1, "duplicate": false }
 ```
 
-Errors are the same as for `ingest-logs`, with the limits above.
+Errors are the same as for `ingest-logs`, with the limits above. Changes share the 60 requests and the space with logs, but do not count towards the logs of a day.
+
+How to connect an app is explained in [guides/connect-an-app.md](guides/connect-an-app.md).
 
 ## Contract tests
 

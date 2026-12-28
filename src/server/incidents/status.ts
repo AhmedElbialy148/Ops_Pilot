@@ -5,7 +5,7 @@ import { transaction } from "@/server/db/privileged";
 import { ProblemError } from "@/server/http/problem";
 import { parse } from "@/server/http/validate";
 import { lockProject } from "@/server/intake/intake";
-import { findIncident, incidentNotFound, isIncidentId, type Incident, type IncidentLink } from "./incident";
+import { findIncident, incidentNotFound, isIncidentId, type IncidentLink, type IncidentOfProject } from "./incident";
 import { MOVES, STATUSES, type Status, type Viewer } from "./vocabulary";
 
 /** Stops a script from filling the database by reopening one incident again and again. */
@@ -18,13 +18,13 @@ const changeSchema = z.strictObject({
 });
 
 /** `current` in a 409 reply. */
-export type StatusConflict = Incident & {
+export type StatusConflict = IncidentOfProject & {
   /** Set when reopening was refused because this newer incident is active for the same failure. */
   activeIncident?: IncidentLink;
 };
 
 /** Changes the status and adds it to the timeline, or refuses with the current state and changes nothing. */
-export async function changeStatus(viewer: Viewer, id: string, input: unknown): Promise<Incident> {
+export async function changeStatus(viewer: Viewer, id: string, input: unknown): Promise<IncidentOfProject> {
   if (!isIncidentId(id)) throw incidentNotFound();
   const { status: to, expectedStatus } = parse(changeSchema, input);
 
