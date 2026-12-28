@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { APPROVAL_STATUS } from "@/components/approvals/words";
 import { Time } from "@/components/incidents/badges";
 import shared from "@/components/incidents/incidents.module.css";
 import { Panel } from "@/components/ui/panel";
@@ -85,11 +86,14 @@ function Totals({ trace }: { trace: Trace }) {
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
 
-const TAG: Record<TraceEntry["kind"], string> = { step: "STEP", tool: "TOOL", warning: "WARNING", finding: "FINDING", status: "RUN" };
+const TAG: Record<TraceEntry["kind"], string> = {
+  step: "STEP", tool: "TOOL", warning: "WARNING", finding: "FINDING", proposal: "PROPOSAL", decision: "DECISION", ticket: "TICKET", status: "RUN",
+};
 
 function toneOf(entry: TraceEntry) {
   if (entry.kind === "warning") return "warning";
-  if (entry.kind === "finding") return "success";
+  if (entry.kind === "finding" || entry.kind === "ticket") return "success";
+  if (entry.kind === "decision") return APPROVAL_STATUS[entry.status].tone;
   if (entry.kind === "status" && entry.status !== "running") return RUN_STATUS[entry.status].tone;
   if (entry.kind === "tool" && (entry.status === "failed" || entry.status === "denied")) return "danger";
   return "neutral";
@@ -120,10 +124,27 @@ function Entry({ entry, finished }: { entry: TraceEntry; finished: boolean }) {
       return <p>{entry.message}</p>;
     case "finding":
       return <p>{entry.title}</p>;
+    case "proposal":
+      return (
+        <>
+          <p><strong>{entry.title}</strong></p>
+          <p className={styles.proposal}>{entry.body}</p>
+        </>
+      );
+    case "decision":
+      return (
+        <>
+          <p><Outcome>{APPROVAL_STATUS[entry.status].label}</Outcome>{entry.by && ` by ${entry.by.charAt(0).toLowerCase()}${entry.by.slice(1)}`}</p>
+          {entry.reason && <p>Reason: {entry.reason}</p>}
+        </>
+      );
+    case "ticket":
+      // The Tickets screen (T-013) can be linked from here.
+      return <p><Outcome>Ticket #{entry.number} was created</Outcome></p>;
     case "status":
       return (
         <>
-          <p><Outcome>{entry.status === "running" ? "Started" : RUN_STATUS[entry.status].label}</Outcome></p>
+          <p><Outcome>{entry.status === "running" ? entry.again ? "Continued" : "Started" : RUN_STATUS[entry.status].label}</Outcome></p>
           {entry.failure && <p>{entry.failure}</p>}
         </>
       );

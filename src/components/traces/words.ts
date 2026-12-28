@@ -20,6 +20,9 @@ const STEPS: Record<string, string> = {
   analyse: "Analyse the evidence",
   answer: "Answer the question",
   validate_citations: "Check the citations",
+  propose_ticket: "Propose a ticket",
+  create_ticket: "Create the ticket",
+  record_denial: "Go on without a ticket",
   finish: "Finish",
 };
 export const describeStep = (step: string) => (Object.hasOwn(STEPS, step) ? STEPS[step]! : step);

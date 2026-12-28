@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import type { Notice } from "@/server/agent/events";
 import type { CallStatus, EvidenceKind } from "@/server/agent/store";
+import { APPROVAL_JSON, APPROVAL_TABLES, toApproval, type Approval } from "@/server/approvals/approval";
 import { pool } from "@/server/db/privileged";
 import { ProblemError } from "@/server/http/problem";
 import { maskJson, maskText } from "@/server/intake/mask";
@@ -72,6 +73,8 @@ export type Run = RunSummary & {
   /** Tokens are null when the provider reported none, and too low while `complete` is false. */
   usage: { modelCalls: number; inputTokens: number | null; outputTokens: number | null; complete: boolean };
   findings: Finding[];
+  /** The proposed ticket. Null until there is one, and when the findings did not call for one. */
+  proposal: Approval | null;
   /** In the order of collection, by kind. For a question also earlier evidence that it found again or cites. */
   evidence: EvidenceItem[];
   /** In the order in which they happened. */
@@ -105,8 +108,11 @@ export const activeRun = (workspaceId: string, incidentId: string, db: Db) =>
 /** For the incident's page: the investigation to show, finished or not. */
 export const latestRun = (workspaceId: string, incidentId: string) => newest(workspaceId, incidentId, "", pool());
 
-/** Null when it does not exist or belongs to another workspace; the two must look the same to the caller. */
-export async function findRun(workspaceId: string, id: string): Promise<Run | null> {
+/**
+ * Null when it does not exist or belongs to another workspace; the two must look the same to the caller. `viewerId` is
+ * for the words about who decided.
+ */
+export async function findRun(workspaceId: string, id: string, viewerId?: string): Promise<Run | null> {
   if (!isRunId(id)) return null;
   // One statement, so that all parts are from the same moment.
   const { rows: [row] } = await pool().query(
@@ -120,6 +126,7 @@ export async function findRun(workspaceId: string, id: string): Promise<Run | nu
                           from public.finding_evidence l join public.evidence e on e.id = l.evidence_id
                           where l.finding_id = f.id and l.workspace_id = $1)) order by f.position), '[]')
         from public.findings f where f.workspace_id = $1 and f.run_id = r.id) as findings,
+       (select ${APPROVAL_JSON} from ${APPROVAL_TABLES} where a.workspace_id = $1 and a.run_id = r.id) as proposal,
        (select coalesce(jsonb_agg(jsonb_build_object('evidenceId', e.id, 'label', e.label)
             order by e.kind, substr(e.label, 2)::int), '[]')
         from public.answer_evidence l join public.evidence e on e.id = l.evidence_id
@@ -156,6 +163,7 @@ export async function findRun(workspaceId: string, id: string): Promise<Run | nu
       complete: row.calls_without_usage === 0,
     },
     findings: row.findings,
+    proposal: row.proposal && toApproval(row.proposal, viewerId),
     evidence: row.evidence.map((item: EvidenceItem) => ({ ...item, occurredAt: time(item.occurredAt) })),
     // Masked when saved, and again here: the model chose these texts.
     toolCalls: row.tool_calls.map((call: ToolCall) => ({

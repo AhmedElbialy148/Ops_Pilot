@@ -14,8 +14,8 @@ import { CAUSE_CATEGORIES, COMPONENTS } from "@/server/demo-shop/vocabulary";
 import { storeBatch } from "@/server/intake/intake";
 import { addDocument } from "../knowledge/helpers";
 import {
-  conclude, done, everything, failingRun, finding, labelOf, newRun, newWorkspace, removeWorkspaces, savedFor, scenarioRun, scripted, searches,
-  storingEmit, textOf, type TestRun,
+  answerProposal, conclude, done, everything, failingRun, finding, labelOf, newRun, newWorkspace, removeWorkspaces, savedFor, scenarioRun,
+  scripted, searches, storingEmit, textOf, ticket, type TestRun,
 } from "./helpers";
 
 afterAll(removeWorkspaces);
@@ -26,6 +26,15 @@ const start = (run: TestRun, options: Partial<InvestigateOptions> = {}) =>
     emit: storingEmit(run.runId), ...options,
   });
 
+/** To the end: the proposal is approved. */
+async function toTheEnd(run: TestRun, options: Partial<InvestigateOptions> = {}) {
+  const same = { checkpointer: new MemorySaver(), ...options };
+  const paused = await start(run, same);
+  expect(paused.status).toBe("waiting");
+  await answerProposal(run.runId);
+  return start(run, same);
+}
+
 const poolFinding = (request: ChatRequest) =>
   conclude(finding({
     supporting: [labelOf(request, "total=4 idle=0 waiting=37"), labelOf(request, "DB_POOL_MAX from 20 to 4")],
@@ -33,8 +42,8 @@ const poolFinding = (request: ChatRequest) =>
 
 it("explains the payment failure with evidence from a log and a change", async () => {
   const run = await scenarioRun("payment-service");
-  const { model, requests } = scripted(everything, done, poolFinding);
-  const result = await start(run, { model });
+  const { model, requests } = scripted(everything, done, poolFinding, () => ticket("Set it back to 20 [L1]."));
+  const result = await toTheEnd(run, { model });
   expect(result).toMatchObject({ status: "finished", partial: false, notices: [] });
 
   const { findings, evidence, events, run: stored } = await savedFor(run);
@@ -51,9 +60,9 @@ it("explains the payment failure with evidence from a log and a change", async (
   expect(new Set(evidence.map((item) => item.kind))).toEqual(new Set(["log", "change", "passage"]));
   expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index + 1));
   expect(events.filter((event) => event.type === "step_finished").map((event) => event.data.step)).toEqual(
-    ["collect", "use_tools", "collect", "analyse", "validate_citations", "finish"]);
+    ["collect", "use_tools", "collect", "analyse", "validate_citations", "propose_ticket", "create_ticket", "finish"]);
   // Status, segment and lease belong to the run lifecycle.
-  expect(stored).toMatchObject({ status: "queued", segment: 0, model_calls: 3, input_tokens: 300, output_tokens: 30, calls_without_usage: 0 });
+  expect(stored).toMatchObject({ status: "queued", segment: 0, model_calls: 4, input_tokens: 400, output_tokens: 40, calls_without_usage: 0 });
 
   // Neither the scenario's key and name, nor any ID of ours, is shown to the model.
   const shown = requests.map((request) => JSON.stringify([textOf(request.messages), request.tools])).join("\n");
@@ -66,8 +75,11 @@ describe.each(SCENARIOS.map((scenario) => scenario.key))("the recorded model on 
   it("finds the labelled cause from the evidence alone", async () => {
     vi.stubEnv("AI_MODE", "recorded");
     const run = await scenarioRun(key);
-    expect(await start(run)).toMatchObject({ status: "finished", partial: false });
-    const { findings, run: stored } = await savedFor(run);
+    expect(await toTheEnd(run)).toMatchObject({ status: "finished", partial: false });
+    const { findings, run: stored, proposals, tickets } = await savedFor(run);
+    expect(proposals[0].title).toMatch(new RegExp(`^Fix ${ANSWERS[key].component}: `));
+    expect(proposals[0].body).toMatch(/\[[LC]\d+(?:, [LC]\d+)?\]\n\nDo first: .*\n\nEvidence:\n- [CL]\d+: [^]*\n\nIncident #1: Repeated errors in [\w-]+$/);
+    expect(tickets).toMatchObject([{ number: 1, title: proposals[0].title, body: proposals[0].body, status: "open", position: 1, version: 1 }]);
     const { component, causeCategory, decisiveEvidence } = ANSWERS[key];
     expect(findings[0]).toMatchObject({ component, cause_category: causeCategory });
     const cited = JSON.stringify(findings[0].cites);
@@ -106,7 +118,8 @@ describe("repeating a step", () => {
     const { model } = scripted(
       everything,
       () => searches({ name: "search_logs", args: { minimum_level: "error" } }, { name: "find_earlier_incidents", args: {} }, { name: "close_incident", args: {} }),
-      done, () => conclude(finding({ supporting: ["L99"] })), poolFinding);
+      done, () => conclude(finding({ supporting: ["L99"] })), poolFinding,
+      () => ticket("Set it back to 20 [L1]."));
     // By question, not by turn: a repeated step asks the same question again.
     const known = new Map<string, ReturnType<typeof model.ask>>();
     return {
@@ -119,19 +132,28 @@ describe("repeating a step", () => {
   }
   /** The server stops after everything of this step was saved, except that the step is done. */
   const stopIn = (step: number) => (event: AgentEvent) => event.key === `step:${step}:finished`;
-  const STEPS = ["collect", "use_tools", "collect", "use_tools", "collect", "analyse", "validate_citations", "analyse", "validate_citations", "finish"];
+  const STEPS = ["collect", "use_tools", "collect", "use_tools", "collect", "analyse", "validate_citations", "analyse", "validate_citations",
+    "propose_ticket", "create_ticket", "finish"];
 
   it.each(STEPS.map((step, index) => [index + 1, step]))("%i, %s, leaves the same as running it once", async (number) => {
     const once = await scenarioRun("payment-service");
-    await start(once, { model: answers() });
+    await toTheEnd(once, { model: answers() });
     const expected = await savedFor(once);
     expect(expected.events.filter((event) => event.type === "step_finished").map((event) => event.data.step)).toEqual(STEPS);
     expect(expected.calls.map((call) => call.status)).toEqual(["ok", "ok", "ok", "ok", "ok", "denied"]);
 
     const twice = await scenarioRun("payment-service");
     const same = { model: answers(), checkpointer: new MemorySaver() };
-    await expect(start(twice, { ...same, emit: storingEmit(twice.runId, stopIn(number as number)) })).rejects.toThrow("server stopped");
+    const stopping = { ...same, emit: storingEmit(twice.runId, stopIn(number as number)) };
+    // After the pause for the last two.
+    if ((number as number) > STEPS.indexOf("create_ticket")) {
+      expect((await start(twice, stopping)).status).toBe("waiting");
+      await answerProposal(twice.runId);
+    }
+    await expect(start(twice, stopping)).rejects.toThrow("server stopped");
     await start(twice, same);
+    await answerProposal(twice.runId);
+    expect((await start(twice, same)).status).toBe("finished");
     expect(await savedFor(twice)).toEqual(expected);
     // And a finished run does nothing more.
     await start(twice, same);
@@ -167,8 +189,12 @@ describe("a run", () => {
     let steps = 0;
     expect(await start(run, { model, checkpointer, shouldStop: () => ++steps > 2 })).toMatchObject({ status: "stopped", usage: { calls: 1 } });
     expect(requests).toHaveLength(1);
-    expect(await start(run, { model, checkpointer })).toMatchObject({ status: "finished", usage: { calls: 3 } });
-    expect(requests).toHaveLength(3);
+    // The fourth is for the ticket.
+    expect(await start(run, { model, checkpointer })).toMatchObject({ status: "waiting", usage: { calls: 4 } });
+    expect(requests).toHaveLength(4);
+    // Asked again while it waits, nothing happens.
+    expect(await start(run, { model, checkpointer })).toMatchObject({ status: "waiting", usage: { calls: 4 } });
+    expect(requests).toHaveLength(4);
   });
 
   it("can be cancelled in the middle of a request", async () => {
@@ -223,7 +249,8 @@ describe("a run", () => {
     const run = await failingRun("web", { logs: [{ service: "mailer", message: "ok" }], changes: [{ service: "database" }] }, "real");
     const { model, requests } = scripted(() => searches({ name: "search_logs", args: {} }), done, () => conclude(finding({ component: "mailer" })));
     await start(run, { model });
-    expect(JSON.stringify(requests.at(-1)!.output)).toContain('"enum":["web","mailer","database","other"]');
+    // The analysis comes third, and the ticket after it.
+    expect(JSON.stringify(requests[2]!.output)).toContain('"enum":["web","mailer","database","other"]');
     expect((await savedFor(run)).findings).toMatchObject([{ component: "mailer" }]);
   });
 });

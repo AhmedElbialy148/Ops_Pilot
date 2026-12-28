@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: session, demo shop, incident, run, question, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-27. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop, incident, run, question, approval, knowledge search and document list operations are built; the rest is planned. Last changed: 2026-12-28. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -35,7 +35,7 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | change-incident-status | R-04 | `PATCH /api/incidents/{id}` | member | own workspace | 200 | 404, 409, 422, 429 | Status, timeline event |
 | start-run | R-05, R-14 | `POST /api/incidents/{id}/runs` | member | own workspace | 202 new, 200 already active | 403, 404, 409, 422, 429 | Run queued, usage counted, open incident marked as investigating |
 | run-events | R-05, R-07 | `GET /api/runs/{id}/events` | member | own workspace | 200 stream, 204 when nothing is left | 404, 422, 429 | May continue a stalled run |
-| cancel-run | R-05 | `POST /api/runs/{id}/cancel` | member | own workspace | 200 | 404, 409 | Run cancelled at once; no further step starts |
+| cancel-run | R-05 | `POST /api/runs/{id}/cancel` | member | own workspace | 200 | 404, 409 | Run cancelled at once, and its waiting proposal closed; no further step starts |
 | ask | R-08 | `POST /api/investigations/{id}/questions` | member | own workspace | 202 | 403, 404, 409, 422, 429 | Follow-up run queued, usage counted |
 | get-run | R-06, R-15 | `GET /api/runs/{id}` | member | own workspace | 200 | 404 | None. Findings, evidence, tool calls, tokens |
 | list-runs | R-15 | `GET /api/runs` | member | own workspace | 200 | 422 | None |
@@ -171,21 +171,23 @@ Live runs that are off, AI use that is off and used-up limits get the same repli
 
 **Purpose:** live, replayable progress (R-05, R-07).
 **Format:** server-sent events. `id` is the event number within the run. The browser reconnects with `Last-Event-ID`, and the stream starts from the next number. Without that header it starts from the first event.
-**End:** the stream ends when the run finishes or pauses, after 240 seconds, or when the demo expires. An `EventSource` reconnects after every end, so close it on a final `run_status`. If it does come back and nothing is left to send, the reply is 204, which stops it. After a pause, open a new stream once the run continues.
+**End:** the stream ends when the run finishes or pauses, after 240 seconds, or when the demo expires. An `EventSource` reconnects after every end, so close it on a final `run_status`. If it does come back and nothing is left to send, the reply is 204, which stops it. After a pause, open a new stream once the decision was accepted; it also continues the run.
 **Limit:** 3 open streams for each run and 6 for each workspace. One more gets 429 `rate_limited` with `Retry-After`. An `EventSource` does not try again after that, so wait, read the run with get-run to see whether it has ended, and open a new stream, less often each time.
 **Quiet times:** a comment every 15 seconds. New events arrive about a second after they are stored.
-**Event types:** `step_started`, `step_finished`, `tool_started`, `tool_finished`, `tool_denied`, `warning`, `text`, `finding`, `approval_requested`, `ticket_created`, `run_status`. `approval_requested` and `ticket_created` are planned. `text` is reserved and not sent: read the answer to a question with get-run.
+**Event types:** `step_started`, `step_finished`, `tool_started`, `tool_finished`, `tool_denied`, `warning`, `text`, `finding`, `approval_requested`, `ticket_created`, `run_status`. `text` is reserved and not sent: read the answer to a question with get-run.
 
 | Event | `data` |
 |---|---|
-| `step_started` | `step`: `collect`, `use_tools`, `analyse`, `validate_citations` or `finish`. A question has `answer` in place of `analyse`. Steps can occur more than once |
+| `step_started` | `step`: `collect`, `use_tools`, `analyse`, `validate_citations`, `propose_ticket`, `create_ticket`, `record_denial` or `finish`. A question has `answer` in place of `analyse`, and no step for tickets. Steps can occur more than once |
 | `step_finished` | `step`, `summary` |
 | `tool_started` | `tool`, `attempt` |
 | `tool_finished` | `tool`, `attempt`, `status` (`ok`, `failed`), `durationMs`, `summary`, `evidenceIds` |
 | `tool_denied` | `tool`, `reason` |
 | `warning` | `code`, `message`: a notice of the run |
 | `finding` | `id`, `title`, `component`, `causeCategory`, `qualifier`. The rest is in get-run |
-| `run_status` | `status`: `running`, `completed`, `failed` or `cancelled`. With `failed` also `failure`: `code`, `message` |
+| `approval_requested` | `id`, `title`: a ticket is proposed. The run pauses right after it. The exact text is in get-run |
+| `ticket_created` | `id`, `number`. Stored together with the ticket, once |
+| `run_status` | `status`: `running`, `waiting_approval`, `completed`, `failed` or `cancelled`. With `failed` also `failure`: `code`, `message`. A run that was decided about has `running` a second time, after `waiting_approval` |
 
 ```text
 id: 7
@@ -202,11 +204,12 @@ A 404 is returned before the stream opens for another workspace's run, and a 422
 
 - `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`, `startedAt`, `finishedAt`.
 - `partial` (evidence may be missing) and `notices`: `code`, `message`. `collecting_ended` means that the AI provider stopped answering while evidence was collected. With `nothing_searched`, no search worked, so a missing finding says nothing about the cause.
-- `failure`: `code` and a `message` for people, or null. Codes: `provider_rate_limited`, `provider_overloaded`, `provider_timeout`, `provider_network`, `provider_invalid_reply`, `provider_refused`, `provider_no_key`, `ai_not_allowed`, `guest_runs_disabled`, `run_not_found`, `internal`.
+- `failure`: `code` and a `message` for people, or null. Codes: `provider_rate_limited`, `provider_overloaded`, `provider_timeout`, `provider_network`, `provider_invalid_reply`, `provider_refused`, `provider_no_key`, `ai_not_allowed`, `guest_runs_disabled`, `run_not_found`, `abandoned` (no progress for 24 hours), `internal`.
 - `simulateFailure`: `search_logs` or null.
 - `usage`: `modelCalls`, `inputTokens`, `outputTokens`, `complete`. Failed calls count too. Tokens are null when the provider reported none, and too low while `complete` is false.
 - `question`, with secrets masked, and `answer`: `text` and `citations` (`evidenceId`, `label`). Both are null for an investigation. `answer` is also null until there is one, and stays null when the run ended before that. An answer without citations says that the evidence does not cover the question.
 - `findings`, the most likely first. Empty for a question: `id`, `position`, `title`, `component`, `causeCategory`, `qualifier` (`well_supported`, `plausible`, `weak`), `explanation`, `nextCheck`, `citations`: `evidenceId`, `label`, `relation` (`supports`, `contradicts`).
+- `proposal`: the proposed ticket with its decision, as an item of list-approvals. Null until there is one, when no finding was good enough, and for a question.
 - `evidence`: `id`, `label`, `kind` (`log`, `change`, `passage`, `incident`), `locator`, `snapshot`, `occurredAt`. For a question this includes earlier evidence that it cites or found again, so every ID in this reply can be looked up in it. This is text from outside: show it, never interpret it.
 - `toolCalls`, in order: `id`, `tool`, `callKey` (shared by the attempts of one call), `attempt`, `status` (`ok`, `failed`, `denied`), `arguments` (secrets masked), `summary`, `durationMs`, `evidenceIds`, `createdAt`.
 
@@ -216,14 +219,29 @@ A 404 is returned before the stream opens for another workspace's run, and a 422
 **Effects:** the run is `cancelled` before the reply, and nothing more is saved for it. What it had collected stays. A request to the AI provider that is under way ends within a few seconds. The run still counts.
 **Response allowlist:** `id`, `incidentId`, `investigationId`, `kind`, `status`, `createdAt`.
 
-A run that has ended gets 409 `state_conflict`, with the same fields in `current`.
+A run that waits for a decision can be cancelled too; its proposal then becomes `cancelled`. A run that has ended gets 409 `state_conflict`, with the same fields in `current`. So does a run whose ticket was approved: from then on the ticket is certain.
+
+## Operation: list-approvals
+
+**Purpose:** the proposed tickets of the workspace and what became of them, newest first (R-09).
+**Input rules:** optional `status` (`pending`, `approved`, `denied`, `expired`, `cancelled`), `limit` and `cursor`. Anything else is refused with 422.
+**Response allowlist:** `{ items, nextCursor }`. Each item has:
+
+- `id`, `runId`, `status`, `createdAt`, `expiresAt` (24 hours after `createdAt`), `incident` (`id`, `number`, `title`).
+- `title` and `body`: exactly what the ticket will say, as plain text. An AI wrote a part of it: show it, never interpret it.
+- `payloadHash`: send it back with the decision.
+- `decision`: `by` (in words, such as "You"), `at` and `reason`. Null unless a person decided.
+- `ticket`: `id` and `number`. Null until it was created, a moment after the approval.
+
+A proposal that nobody answered within 24 hours becomes `expired` when it is read or decided, or when the incident is investigated again, and its run is then completed without a ticket.
 
 ## Operation: decide
 
 **Purpose:** approve or deny one proposal (R-09).
-**Input rules:** `decision`: `approve` or `deny`. `reason`: 3–500 characters, required when denying. `payloadHash`: required; the hash of the proposal that was shown.
+**Input rules:** `decision`: `approve` or `deny`. `reason`: 3–500 characters after trimming, required when denying and allowed when approving. Secrets in it are masked. `payloadHash`: required; the hash of the proposal that was shown.
 **Response allowlist:** `id`, `status`, `decidedAt`, `reason`.
-**Effects:** decision and audit entry are saved before the reply. The ticket follows shortly after and is announced by `ticket_created`.
+**Effects:** decision and audit entry are saved before the reply. The ticket follows shortly after and is announced by `ticket_created`. Deciding uses no run and no AI call.
+**Idempotency / concurrency:** the first valid decision stands. Every 409 carries the proposal as it is now in `current`, with the fields of list-approvals, so sending a decision again after a lost reply is safe.
 
 ```http
 POST /api/approvals/c2b7b1de-6d1c-4b8e-a5b0-93c1c3d8f7aa/decision HTTP/1.1
@@ -246,7 +264,7 @@ HTTP/1.1 200 OK
 | Another workspace's approval | 404 | `not_found` | Approval not found. |
 | Denied without a reason | 422 | `validation` | Give a reason for denying. |
 | Decided earlier | 409 | `already_decided` | Already approved. |
-| The run was cancelled | 409 | `state_conflict` | This investigation was cancelled. |
+| The run was cancelled, or has not paused yet | 409 | `state_conflict` | This investigation was cancelled. |
 | Older than 24 hours | 409 | `approval_expired` | This request has expired. |
 | Different proposal text | 409 | `payload_changed` | The proposal changed. Review it again. |
 

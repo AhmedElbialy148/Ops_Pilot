@@ -1,4 +1,5 @@
 import "server-only";
+import { expireProposals } from "@/server/approvals/expiry";
 import type { Session } from "@/server/auth/session";
 import { pool } from "@/server/db/privileged";
 import type { ProblemCode } from "@/server/http/problem";
@@ -12,7 +13,7 @@ import { RECORDED_EXAMPLE } from "./recorded";
 export type RunEvent = { seq: number; type: string; data: Record<string, unknown> };
 
 /** What the screen needs of a run that has ended or paused. The text of the evidence is loaded when it is opened. */
-export type RunResult = Pick<Run, "status" | "partial" | "notices" | "failure" | "findings" | "answer"> & {
+export type RunResult = Pick<Run, "status" | "partial" | "notices" | "failure" | "findings" | "answer" | "proposal"> & {
   evidence: Omit<EvidenceItem, "snapshot">[];
 };
 
@@ -20,8 +21,13 @@ export type RunResult = Pick<Run, "status" | "partial" | "notices" | "failure" |
 export type Blocked = Extract<
   ProblemCode, "state_conflict" | "ai_not_allowed" | "guest_runs_disabled" | "run_limit_reached" | "daily_limit_reached">;
 
-/** `result` is null while the run is active. */
-export type LoadedRun = RunSummary & { events: RunEvent[]; result: RunResult | null };
+export type LoadedRun = RunSummary & {
+  events: RunEvent[];
+  /** Null while the run is active. */
+  result: RunResult | null;
+  /** What was decided about, while an active run finishes after the decision. */
+  decided?: RunResult | null;
+};
 /** The events are there only while the question is active. */
 export type LoadedQuestion = LoadedRun & { question: string };
 
@@ -55,8 +61,9 @@ export type Workbench = {
 const MAX_QUESTIONS = 50;
 
 /** Everything that the investigation panel of an incident starts from. */
-export async function workbench(viewer: Pick<Session, "workspaceId" | "role" | "runsUsed">, incidentId: string): Promise<Workbench> {
-  const { workspaceId } = viewer;
+export async function workbench(viewer: Pick<Session, "workspaceId" | "userId" | "role" | "runsUsed">, incidentId: string): Promise<Workbench> {
+  const { workspaceId, userId } = viewer;
+  await expireProposals(workspaceId);
   const [{ rows: [about] }, latest] = await Promise.all([
     pool().query(
       `select i.status, p.kind, p.ai_allowed,
@@ -68,7 +75,7 @@ export async function workbench(viewer: Pick<Session, "workspaceId" | "role" | "
       [workspaceId, incidentId, JSON.stringify([{ code: RECORDED_EXAMPLE }])]),
     latestRun(workspaceId, incidentId),
   ]);
-  const run = latest && await withProgress(workspaceId, latest);
+  const run = latest && await withProgress(workspaceId, latest, userId);
   const current = run && !run.result?.findings.length ? await currentResult(workspaceId, run.investigationId) : null;
   const left = runsLeft(viewer.role, viewer.runsUsed);
   // In the order in which startRun() and askQuestion() refuse. The limit of the day is known only when a run is started.
@@ -88,13 +95,17 @@ export async function workbench(viewer: Pick<Session, "workspaceId" | "role" | "
   };
 }
 
-async function withProgress(workspaceId: string, latest: RunSummary) {
+async function withProgress(workspaceId: string, latest: RunSummary, userId: string): Promise<LoadedRun> {
   const [run, { rows: events }] = await Promise.all([
-    findRun(workspaceId, latest.id),
+    findRun(workspaceId, latest.id, userId),
     pool().query("select seq, type, data from public.run_events where workspace_id = $1 and run_id = $2 order by seq",
       [workspaceId, latest.id]),
   ]);
-  return { ...latest, events: events as RunEvent[], result: run && run.status !== "queued" && run.status !== "running" ? resultOf(run) : null };
+  const active = !run || run.status === "queued" || run.status === "running";
+  return {
+    ...latest, events: events as RunEvent[], result: active ? null : resultOf(run),
+    decided: active && run?.proposal?.decision ? resultOf(run) : null,
+  };
 }
 
 /** One request for all of them, however many there are. */
@@ -125,7 +136,7 @@ async function questionsOf(workspaceId: string, investigationId: string | null):
     question: row.question,
     events: row.events ?? [],
     result: row.events ? null : {
-      status: row.status, partial: row.partial, notices: row.notices, failure: describeFailure(row.failure), findings: [],
+      status: row.status, partial: row.partial, notices: row.notices, failure: describeFailure(row.failure), findings: [], proposal: null,
       answer: row.answer === null ? null
         : { text: row.answer, citations: (row.cited as Cited[]).map(({ id, label }) => ({ evidenceId: id, label })) },
       evidence: (row.cited as Cited[]).map((item) => ({ ...item, occurredAt: item.occurredAt && new Date(item.occurredAt).toISOString() })),
@@ -135,9 +146,9 @@ async function questionsOf(workspaceId: string, investigationId: string | null):
 }
 type Cited = RunResult["evidence"][number];
 
-function resultOf({ status, partial, notices, failure, findings, answer, evidence }: Run): RunResult {
+function resultOf({ status, partial, notices, failure, findings, answer, proposal, evidence }: Run): RunResult {
   return {
-    status, partial, notices, failure, findings, answer,
+    status, partial, notices, failure, findings, answer, proposal,
     evidence: evidence.map(({ id, label, kind, locator, occurredAt }) => ({ id, label, kind, locator, occurredAt })),
   };
 }

@@ -1,6 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
+import { payloadHash, type Payload } from "@/server/approvals/payload";
+import type { ApprovalStatus } from "@/server/approvals/vocabulary";
 import { transaction } from "@/server/db/privileged";
 import type { Notice } from "./events";
 import type { Finding } from "./findings";
@@ -58,6 +60,9 @@ export type Usage = {
 };
 export type Progress = { usage: Usage; partial: boolean; notices: Notice[] };
 
+/** The proposal of a run, with its state as it is saved now. */
+export type Proposal = { id: string; title: string; status: ApprovalStatus };
+
 /** Everything the graph saves. Repeating any call changes nothing and gives the same answer. */
 export interface Store {
   /** The saved attempts of one call, first attempt first. */
@@ -69,6 +74,12 @@ export interface Store {
   saveFindings(findings: PlacedFinding[]): Promise<string[]>;
   /** The answer to this run's question. `labels` are from evidence(). */
   saveAnswer(text: string, labels: string[]): Promise<void>;
+  /** The only source for what a person decided. Null when nothing was proposed. */
+  proposal(): Promise<Proposal | null>;
+  /** The first proposal of a run stays. */
+  saveProposal(payload: Payload): Promise<Proposal>;
+  /** Creates the ticket of the approved proposal, once. Fails without an approval. Returns the ticket's number. */
+  createTicket(): Promise<number>;
   saveProgress(progress: Progress): Promise<void>;
 }
 
@@ -149,6 +160,9 @@ export function postgresStore(
     return rows.map(toEvidence);
   }
 
+  const proposal = async (db: Db): Promise<Proposal | null> =>
+    (await db.query("select id, title, status from public.approvals where workspace_id = $1 and run_id = $2", scope)).rows[0] ?? null;
+
   return {
     attempts: (callKey) => write((db) => attempts(db, callKey)),
 
@@ -215,6 +229,19 @@ export function postgresStore(
           );
         }
       }),
+
+    proposal: () => write(proposal),
+
+    saveProposal: (payload) =>
+      write(async (db) => {
+        await db.query(
+          `insert into public.approvals (workspace_id, investigation_id, run_id, title, body, payload_hash)
+           values ($1, $2, $3, $4, $5, $6) on conflict (run_id) do nothing`,
+          [run.workspaceId, run.investigationId, run.id, payload.title, payload.body, payloadHash(payload)]);
+        return (await proposal(db))!;
+      }),
+
+    createTicket: () => write(async (db) => (await db.query("select number from private.create_ticket($1)", [run.id])).rows[0].number),
 
     saveProgress: ({ usage, partial, notices }) =>
       write(async (db) => {

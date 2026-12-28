@@ -3,7 +3,8 @@ import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { ChatModel, ChatReply, ChatRequest } from "@/server/ai/chat";
 import type { Answer } from "@/server/agent/answer";
 import type { AgentEvent, Emit } from "@/server/agent/events";
-import { writeAlone, type Call, type Evidence, type NewEvidence, type PlacedFinding, type Progress, type Store } from "@/server/agent/store";
+import { writeAlone, type Call, type Evidence, type NewEvidence, type PlacedFinding, type Progress, type Proposal, type Store } from "@/server/agent/store";
+import type { Payload } from "@/server/approvals/payload";
 import { pool } from "@/server/db/privileged";
 import { breakShop } from "@/server/demo-shop/shop";
 import { storeBatch } from "@/server/intake/intake";
@@ -44,6 +45,8 @@ export const finding = (changes: object = {}) => ({
   explanation: "Requests wait for a connection.", supporting: ["L1"], contradicting: [], next_check: "Restore the pool size.", ...changes,
 });
 
+export const ticket = (body: string, title = "Restore the pool size of payment-service") => new AIMessage(JSON.stringify({ title, body }));
+
 export const textOf = (messages: BaseMessage[]) => messages.map((message) => message.text).join("\n");
 
 /** The label under which the model was shown the evidence that contains `text`. */
@@ -60,6 +63,8 @@ export function memoryStore() {
   const findings: PlacedFinding[] = [];
   const answers: Answer[] = [];
   const progress: Progress[] = [];
+  const proposed: (Proposal & Payload)[] = [];
+  let tickets = 0;
   const store: Store = {
     attempts: async (callKey) => calls.filter((call) => call.callKey === callKey),
     async saveCall(call, items: NewEvidence[] = []) {
@@ -74,9 +79,18 @@ export function memoryStore() {
       return all.map(() => randomUUID());
     },
     saveAnswer: async (text, labels) => void answers.push({ text, labels }),
+    proposal: async () => proposed[0] ?? null,
+    async saveProposal(payload) {
+      if (!proposed.length) proposed.push({ ...payload, id: randomUUID(), status: "pending" });
+      return proposed[0]!;
+    },
+    async createTicket() {
+      if (proposed[0]?.status !== "approved") throw new Error("no approval for this ticket");
+      return (tickets = 1);
+    },
     saveProgress: async (one) => void progress.push(one),
   };
-  return { store, calls, evidence, findings, answers, progress };
+  return { store, calls, evidence, findings, answers, progress, proposed, ticketCount: () => tickets };
 }
 
 const workspaces: string[] = [];
@@ -98,6 +112,12 @@ export async function newWorkspace(kind: "demo" | "real" = "demo") {
 export async function removeWorkspaces() {
   await pool().query("delete from public.workspaces where id = any ($1)", [workspaces.splice(0)]);
 }
+
+/** What a person decided about the proposal of a run that only this process advances. */
+export const answerProposal = (runId: string, status: "approved" | "denied" = "approved") =>
+  pool().query(
+    `update public.approvals set status = $2, decided_by = gen_random_uuid(), decided_at = now(), reason = case $2 when 'denied' then 'Not now.' end
+     where run_id = $1 and status = 'pending'`, [runId, status]);
 
 export type TestRun = { workspaceId: string; projectId: string; incidentId: string; investigationId: string; runId: string };
 
@@ -152,6 +172,9 @@ export function storingEmit(runId: string, failAt?: (event: AgentEvent) => boole
 
 const list = async (sql: string, values: unknown[]) => (await pool().query(sql, values)).rows;
 
+/** The times of the evidence, in the text of a ticket. */
+const untimed = (column: string) => `regexp_replace(${column}, '\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d UTC', 'TIME', 'g')`;
+
 /** Everything saved for a run, without IDs and times, so that two runs can be compared. */
 export async function savedFor({ workspaceId, runId }: TestRun) {
   const values = [workspaceId, runId];
@@ -166,6 +189,10 @@ export async function savedFor({ workspaceId, runId }: TestRun) {
        left join public.evidence e on e.id = l.evidence_id and e.investigation_id = f.investigation_id
        where f.workspace_id = $1 and f.run_id = $2 group by f.id order by f.position`, values),
     events: await list("select seq, event_key, type, data - 'durationMs' - 'evidenceIds' - 'id' as data from public.run_events where workspace_id = $1 and run_id = $2 order by seq", values),
+    proposals: await list(`select status, title, ${untimed("body")} as body, reason from public.approvals where workspace_id = $1 and run_id = $2`, values),
+    tickets: await list(
+      `select t.number, t.title, ${untimed("t.body")} as body, t.status, t.position, t.version from public.tickets t join public.approvals a on a.id = t.approval_id
+       where t.workspace_id = $1 and a.run_id = $2`, values),
     run: (await list("select status, segment, partial, notices, model_calls, input_tokens, output_tokens, calls_without_usage from public.runs where workspace_id = $1 and id = $2", values))[0],
   };
 }

@@ -1,4 +1,4 @@
-import { MemorySaver } from "@langchain/langgraph";
+import { Command, MemorySaver } from "@langchain/langgraph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { askModel, ChatError, chatModel, TIMING, type ChatFailure } from "@/server/ai/chat";
@@ -10,7 +10,7 @@ import { addUsage, callsLeft, estimate, estimatePrompt, MAX_TOKENS, NO_USAGE } f
 import { jsonLine, quote } from "@/server/agent/text";
 import type { Toolbox } from "@/server/agent/tools";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
-import { conclude, done, finding, memoryStore, scripted, searches, textOf } from "./helpers";
+import { conclude, done, finding, memoryStore, scripted, searches, textOf, ticket } from "./helpers";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -38,15 +38,20 @@ function toolbox(broken: string[] = [], size = 10) {
 
 const BRIEF = { number: 1, title: "Errors", service: "web", severity: "high", openedAt: "2026-12-27T12:00:00Z", rule: "10", services: [] };
 
-async function play(model: AgentDeps["model"], options: Partial<AgentDeps> = {}) {
+/** To the end. A proposal is answered with `decision`. */
+async function play(model: AgentDeps["model"], options: Partial<AgentDeps> = {}, decision: "approved" | "denied" = "denied") {
   const memory = memoryStore();
   const events: AgentEvent[] = [];
   const graph = investigationGraph({
     scope: { workspaceId: "w", projectId: "p", incidentId: "i", openedAt: new Date() },
-    store: memory.store, tools: toolbox().tools, model, emit: async (event) => void events.push(event), requireAi: async () => {}, timing: FAST, ...options,
+    incident: { number: 1, title: "Errors" }, store: memory.store, tools: toolbox().tools, model, emit: async (event) => void events.push(event), requireAi: async () => {}, timing: FAST, ...options,
   }, new MemorySaver());
   const config = { configurable: { thread_id: "t" }, recursionLimit: 100 };
-  const state = (await graph.invoke(startState(BRIEF, ["payment-service", "other"]), config)) as AgentState;
+  let state = (await graph.invoke(startState(BRIEF, ["payment-service", "other"]), config)) as AgentState;
+  if (memory.proposed[0]) {
+    memory.proposed[0].status = decision;
+    state = (await graph.invoke(new Command({ resume: true }), config)) as AgentState;
+  }
   return { state, events, ...memory };
 }
 
@@ -198,9 +203,10 @@ describe("a reply with nothing in it", () => {
   it("once is asked again, in every step, and gives a normal run", async () => {
     const { model, requests } = scripted(empty, search, empty, done, empty, good);
     const { state, findings } = await play(model);
-    expect(requests).toHaveLength(6);
+    // The last one is for the ticket.
+    expect(requests).toHaveLength(7);
     expect(findings).toHaveLength(1);
-    expect(state).toMatchObject({ partial: false, usage: { calls: 6, input: 600, callsWithoutUsage: 0 } });
+    expect(state).toMatchObject({ partial: false, usage: { calls: 7, input: 700, callsWithoutUsage: 0 } });
     expect(state.notices.map(({ code }) => code)).toEqual(["no_runbook"]);
   });
 
@@ -209,7 +215,8 @@ describe("a reply with nothing in it", () => {
   it("that ended normally is the end of collecting once a search has worked", async () => {
     const { model, requests } = scripted(search, ending("STOP"), good);
     const { state, findings } = await play(model);
-    expect(requests).toHaveLength(3);
+    // The last one is for the ticket.
+    expect(requests).toHaveLength(4);
     expect(findings).toHaveLength(1);
     expect(state.partial).toBe(false);
     expect(state.notices.map(({ code }) => code)).toEqual(["no_runbook"]);
@@ -223,9 +230,10 @@ describe("a reply with nothing in it", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { model, requests } = scripted((request) => (request.output ? conclude(finding()) : requests.length === 1 ? search() : ending("MALFORMED_FUNCTION_CALL")()));
     const { state, findings } = await play(model);
-    expect(requests).toHaveLength(5);
+    // The last one is for the ticket.
+    expect(requests).toHaveLength(6);
     expect(findings).toHaveLength(1);
-    expect(state).toMatchObject({ partial: true, usage: { calls: 5 } });
+    expect(state).toMatchObject({ partial: true, usage: { calls: 6 } });
     expect(state.notices.map(({ code }) => code)).toEqual(["collecting_ended", "no_runbook"]);
     // A blocked reply is not an empty one.
     await expect(play(scripted(search, ending("SAFETY")).model)).rejects.toMatchObject({ code: "refused", calls: 1 });
@@ -245,6 +253,55 @@ it("says that nothing could be searched when no search worked", async () => {
     expect(state.notices.map(({ code }) => code)).toEqual([...codes, "nothing_searched"]);
     expect(JSON.stringify(events)).not.toContain("Has enough evidence");
   }
+});
+
+describe("the proposed ticket", () => {
+  const start = [search, done, () => conclude(finding())] as const;
+  const last = (events: AgentEvent[]) => events.filter((event) => event.type === "step_finished").map((event) => event.data.summary);
+
+  it("is written by the model, and is created only after an approval", async () => {
+    const { model, requests } = scripted(...start, () => ticket("Requests wait [L1]. Set it back to 20."));
+    const approved = await play(model, {}, "approved");
+    expect(approved.proposed).toMatchObject([{ title: "Restore the pool size of payment-service", body: expect.stringMatching(/^Requests wait \[L1\]\. Set it back to 20\.\n\nEvidence:\n- L1: /) }]);
+    expect(approved.ticketCount()).toBe(1);
+    expect(last(approved.events).slice(-3)).toEqual(["Proposed a ticket.", "Created ticket #1.", "Finished."]);
+    // The model has no tool in this step, and sees only what the findings cite.
+    expect(requests[3]!.tools).toBeUndefined();
+    expect(textOf(requests[3]!.messages)).toContain('"title":"The pool is too small"');
+
+    const denied = await play(scripted(...start, () => ticket("x")).model);
+    expect(denied.ticketCount()).toBe(0);
+    expect(last(denied.events).slice(-2)).toEqual(["The proposal was denied, so no ticket was created.", "Finished."]);
+  });
+
+  it.each([
+    ["the provider fails", () => new ChatError("overloaded"), 3], ["the provider refuses", () => new ChatError("refused"), 1],
+    ["the model invents a label", () => ticket("Shown by [L99]."), 1], ["the reply is no JSON", done, 1],
+  ] as const)("is built by code when %s, and the run goes on", async (_, turn, calls) => {
+    const { model, requests } = scripted(...start, turn);
+    const { proposed, state, events } = await play(model, {}, "approved");
+    expect(requests).toHaveLength(3 + calls);
+    expect(proposed[0]).toMatchObject({ title: "Fix: The pool is too small", body: expect.stringMatching(/^Likely cause: The pool is too small\n[^]*Do first: Restore the pool size\.\n\nEvidence:\n- L1/) });
+    expect(state).toMatchObject({ partial: false, usage: { calls: 3 + calls } });
+    expect(last(events)).toContain("Proposed a ticket in the words of the finding.");
+  });
+
+  it("is built by code when no call is left", async () => {
+    const { model, requests } = scripted((request) => (request.output ? conclude(finding({ supporting: requests.length > 11 ? ["L1"] : ["L99"] })) : search()));
+    const { proposed, state } = await play(model);
+    expect(requests).toHaveLength(12);
+    expect(state.usage.calls).toBe(12);
+    expect(proposed).toMatchObject([{ title: "Fix: The pool is too small" }]);
+  });
+
+  it("ends the run like every other step when AI use was turned off", async () => {
+    let asked = 0;
+    const off = new Error("off");
+    const requireAi = async () => {
+      if (++asked > 4) throw off;
+    };
+    await expect(play(scripted(...start).model, { requireAi })).rejects.toBe(off);
+  });
 });
 
 describe("asking the model", () => {

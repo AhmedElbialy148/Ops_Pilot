@@ -1,5 +1,7 @@
 import "server-only";
 import type { CallStatus } from "@/server/agent/store";
+import type { Approval } from "@/server/approvals/approval";
+import type { ApprovalStatus } from "@/server/approvals/vocabulary";
 import { maskJson, maskText } from "@/server/intake/mask";
 import { describeFailure } from "@/server/runs/failures";
 import type { RunStatus } from "@/server/runs/run";
@@ -11,7 +13,12 @@ export type TraceEntry = { at: string } & (
   | ToolEntry
   | { kind: "warning"; message: string }
   | { kind: "finding"; title: string }
-  | { kind: "status"; status: RunStatus; failure: string | null }
+  | { kind: "proposal"; title: string; body: string }
+  /** What became of the proposal. `by` and `reason` are null unless a person decided. */
+  | { kind: "decision"; status: Exclude<ApprovalStatus, "pending">; by: string | null; reason: string | null }
+  | { kind: "ticket"; number: number }
+  /** `again` when the run went on after a pause. */
+  | { kind: "status"; status: RunStatus; failure: string | null; again?: true }
 );
 
 type ToolEntry = {
@@ -39,10 +46,10 @@ export type StoredCall = {
 const text = (value: unknown) => maskText(String(value ?? ""));
 
 /**
- * One entry for each step, tool attempt, warning, finding and change of status. `events` come in the order of their
+ * One entry for each step, tool attempt, warning, finding, proposal, decision, ticket and change of status. `events` come in the order of their
  * numbers, and an entry has the place of its first event. Times are ISO texts in UTC.
  */
-export function traceEntries(events: StoredEvent[], calls: StoredCall[]): TraceEntry[] {
+export function traceEntries(events: StoredEvent[], calls: StoredCall[], proposal: Approval | null = null): TraceEntry[] {
   // The event keys of graph.ts, without what tells a start from an end.
   const unseen = new Map(calls.map((call) => [`tool:${call.callKey}:${call.status === "denied" ? "denied" : call.attempt}`, call]));
   const entries = new Map<string, TraceEntry>();
@@ -77,9 +84,24 @@ export function traceEntries(events: StoredEvent[], calls: StoredCall[]): TraceE
       case "finding":
         entries.set(id, { kind: "finding", at, title: text(data.title) });
         break;
+      case "approval_requested":
+        entries.set(id, { kind: "proposal", at, title: text(proposal?.title ?? data.title), body: text(proposal?.body) });
+        break;
+      case "ticket_created":
+        entries.set(id, { kind: "ticket", at, number: Number(data.number) });
+        break;
       case "run_status": {
+        const again = entries.has("run_status:waiting_approval");
+        // Saved together with this event, which is the first one after the pause.
+        if (again && proposal && proposal.status !== "pending" && !entries.has("decision")) {
+          entries.set("decision", {
+            kind: "decision", at: proposal.decision?.at ?? at, status: proposal.status, by: proposal.decision?.by ?? null,
+            reason: proposal.decision?.reason ? text(proposal.decision.reason) : null,
+          });
+        }
         const { code } = (data.failure ?? {}) as { code?: string };
-        entries.set(id, { kind: "status", at, status: data.status as RunStatus, failure: describeFailure(code ?? null)?.message ?? null });
+        entries.set(id, { kind: "status", at, status: data.status as RunStatus, failure: describeFailure(code ?? null)?.message ?? null,
+          ...(again && data.status === "running" && { again }) });
         break;
       }
     }

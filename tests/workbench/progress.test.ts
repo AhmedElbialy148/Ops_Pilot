@@ -11,23 +11,47 @@ const states = (...events: ReturnType<typeof event>[]) => readProgress(events).s
 
 describe("the stages", () => {
   it("wait until the first step, and follow the last step that started", () => {
-    expect(states()).toEqual(["waiting", "waiting", "waiting", "waiting"]);
-    expect(states(status("running"))).toEqual(["waiting", "waiting", "waiting", "waiting"]);
+    expect(states()).toEqual(["waiting", "waiting", "waiting", "waiting", "waiting"]);
+    expect(states(status("running"))).toEqual(["waiting", "waiting", "waiting", "waiting", "waiting"]);
     expect(states(status("running"), step("collect"), step("collect", "finished"), step("use_tools")))
-      .toEqual(["running", "waiting", "waiting", "waiting"]);
+      .toEqual(["running", "waiting", "waiting", "waiting", "waiting"]);
     expect(states(status("running"), step("collect"), step("analyse"), step("validate_citations")))
-      .toEqual(["done", "done", "running", "waiting"]);
+      .toEqual(["done", "done", "running", "waiting", "waiting"]);
     // Findings that were sent back are analysed again.
-    expect(states(status("running"), step("validate_citations"), step("analyse"))).toEqual(["done", "running", "waiting", "waiting"]);
+    expect(states(status("running"), step("validate_citations"), step("analyse"))).toEqual(["done", "running", "waiting", "waiting", "waiting"]);
   });
 
   it("are done only when the run says so, and stop where a run was ended", () => {
     const all = [status("running"), step("collect"), step("analyse"), step("validate_citations"), step("finish"), step("finish", "finished")];
-    expect(states(...all)).toEqual(["done", "done", "done", "running"]);
-    expect(states(...all, status("completed"))).toEqual(["done", "done", "done", "done"]);
+    // Nothing was proposed, so there was nothing to approve.
+    expect(states(...all)).toEqual(["done", "done", "done", "skipped", "running"]);
+    expect(states(...all, status("completed"))).toEqual(["done", "done", "done", "skipped", "done"]);
     for (const end of ["failed", "cancelled"]) {
-      expect(states(step("collect"), step("analyse"), status(end))).toEqual(["done", "stopped", "waiting", "waiting"]);
+      expect(states(step("collect"), step("analyse"), status(end))).toEqual(["done", "stopped", "waiting", "waiting", "waiting"]);
     }
+  });
+
+  it("show that a person has to decide, and what followed", () => {
+    const proposed = [
+      status("running"), step("collect"), step("analyse"), step("validate_citations"), step("propose_ticket"),
+      event("approval_requested", { id: "1", title: "Restore the pool" }), step("propose_ticket", "finished"),
+    ];
+    expect(states(...proposed)).toEqual(["done", "done", "done", "running", "waiting"]);
+    const waiting = [...proposed, status("waiting_approval")];
+    expect(states(...waiting)).toEqual(["done", "done", "done", "decision", "waiting"]);
+    expect(readProgress(waiting)).toMatchObject({ status: "waiting_approval", resumed: false, ticket: null });
+    expect(readProgress(waiting).activity.at(-1)).toMatchObject({ text: "Proposed a ticket: Restore the pool", state: "ok" });
+
+    const decided = [...waiting, status("running")];
+    expect(states(...decided)).toEqual(["done", "done", "done", "running", "waiting"]);
+    expect(readProgress(decided)).toMatchObject({ status: "running", resumed: true });
+    const created = [...decided, step("create_ticket"), event("ticket_created", { id: "2", number: 4 }), step("finish"), status("completed")];
+    expect(states(...created)).toEqual(["done", "done", "done", "done", "done"]);
+    expect(readProgress(created)).toMatchObject({ resumed: true, ticket: 4 });
+    expect(readProgress(created).activity.at(-1)).toMatchObject({ text: "Created ticket #4" });
+    // Nobody decided in time.
+    expect(states(...waiting, status("completed"))).toEqual(["done", "done", "done", "stopped", "skipped"]);
+    expect(states(...waiting, status("cancelled"))).toEqual(["done", "done", "done", "stopped", "waiting"]);
   });
 });
 
@@ -60,7 +84,7 @@ describe("the activity", () => {
   });
 
   it("ignores events that it does not know, and has words for every step of a real run", () => {
-    expect(readProgress([event("ticket_created", { id: "1" })])).toEqual(readProgress([]));
+    expect(readProgress([event("ticket_moved", { id: "1" })])).toEqual(readProgress([]));
     const real = readProgress(sample.events.map(({ type, data }, index) => ({ seq: index + 1, type, data })));
     expect(real.status).toBe("completed");
     expect(real.activity).toHaveLength(sample.toolCalls.length + 2);

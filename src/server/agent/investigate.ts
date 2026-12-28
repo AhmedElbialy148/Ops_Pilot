@@ -1,5 +1,5 @@
 import "server-only";
-import type { BaseCheckpointSaver } from "@langchain/langgraph";
+import { Command, type BaseCheckpointSaver } from "@langchain/langgraph";
 import { ChatError, chatModel, type ChatModel, type Timing } from "@/server/ai/chat";
 import { pool } from "@/server/db/privileged";
 import { isAround } from "@/server/incidents/around";
@@ -48,16 +48,19 @@ export type InvestigateOptions = {
   timing?: Timing;
 };
 
-/** `stopped` means that the run can continue later from the last finished step. */
-export type Advanced = Progress & { status: "finished" | "stopped" };
+/**
+ * `stopped` means that the run can continue later from the last finished step, and `waiting` that it can do so once a
+ * person has decided about its proposal.
+ */
+export type Advanced = Progress & { status: "finished" | "stopped" | "waiting" };
 
 export const threadId = (workspaceId: string, runId: string) => `ws:${workspaceId}/run:${runId}`;
 
 type Input = AgentState | QuestionState;
 /** What this file needs of either graph. */
 type Graph = {
-  getState(config: object): Promise<{ values: unknown; tasks: readonly unknown[] }>;
-  invoke(input: Input | null, config: object): Promise<unknown>;
+  getState(config: object): Promise<{ values: unknown; tasks: readonly { interrupts?: readonly unknown[] }[] }>;
+  invoke(input: Input | Command | null, config: object): Promise<unknown>;
 };
 
 /**
@@ -71,7 +74,7 @@ export async function investigate(options: InvestigateOptions): Promise<Advanced
   const store = postgresStore({ id: runId, workspaceId, investigationId: run.investigationId, kind: run.kind }, write);
   // The input and the saved state belong to the same graph, because a run never changes its kind.
   const graph = (run.question === null ? investigationGraph : questionGraph)({
-    scope: run.scope, store, tools: options.tools ?? TOOLS, model: options.model ?? chatModel(), emit: options.emit,
+    scope: run.scope, incident: { number: run.brief.number, title: run.brief.title }, store, tools: options.tools ?? TOOLS, model: options.model ?? chatModel(), emit: options.emit,
     signal, simulateFailure: options.simulateFailure, timing: options.timing,
     async requireAi() {
       const refusal = await aiRefusal(run.scope);
@@ -81,7 +84,7 @@ export async function investigate(options: InvestigateOptions): Promise<Advanced
   const config = { configurable: { thread_id: threadId(workspaceId, runId) }, durability: "sync" as const };
 
   // Without a checkpoint, continuing with null fails (docs/spikes/runtime.md).
-  let input = (await checkpointer.getTuple(config)) ? null : await firstState(run, runId, store);
+  let input: Input | Command | null = (await checkpointer.getTuple(config)) ? null : await firstState(run, runId, store);
   let now: Progress = { usage: NO_USAGE, partial: false, notices: [] };
   while (true) {
     if (input === null) {
@@ -94,6 +97,13 @@ export async function investigate(options: InvestigateOptions): Promise<Advanced
       }
       // Not `next`: that is empty too when a server stopped after a step was saved, but before the state that follows it.
       if (saved.tasks.length === 0) return { status: "finished", ...now };
+      // Paused by await_approval. It still counts as a task, so without this the loop would ask it for ever.
+      if (saved.tasks.some((task) => task.interrupts?.length)) {
+        const decision = (await store.proposal())?.status;
+        if (decision !== "approved" && decision !== "denied") return { status: "waiting", ...now };
+        // Only wakes the step. What was decided is read from the database.
+        input = new Command({ resume: true });
+      }
     }
     if (signal?.aborted || (await shouldStop?.())) return { status: "stopped", ...now };
     try {

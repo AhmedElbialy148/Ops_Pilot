@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { ProposalCard } from "@/components/approvals/proposal-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -95,11 +96,12 @@ type RunViewProps = {
 
 function RunView({ run, earlier, heading, startForm, onSaved }: RunViewProps) {
   const router = useRouter();
-  const { progress, result, status, ended, waiting, unread, readAgain, refresh } = useRun(run);
+  const { progress, result, shown, resumed, status, ended, waiting, unread, readAgain, refresh, goOn } = useRun(run);
   const active = isActive(status);
   const recorded = result?.notices.find(({ code }) => (code as string) === RECORDED_EXAMPLE);
-  const notices = (result?.notices ?? progress.notices).filter((notice) => notice !== recorded);
-  const findings = result?.findings ?? [];
+  const notices = (shown?.notices ?? progress.notices).filter((notice) => notice !== recorded);
+  const findings = shown?.findings ?? [];
+  const proposal = shown?.proposal;
   const failure = result?.failure;
 
   // A run that fails because of the AI provider is given back, which changes the runs left. Not on the first render.
@@ -120,7 +122,7 @@ function RunView({ run, earlier, heading, startForm, onSaved }: RunViewProps) {
   }, [saved, onSaved]);
 
   const again = status === "failed" || status === "cancelled" ? "Try again"
-    : status === "completed" && result && !recorded && (result.partial || findings.length === 0) ? "Investigate again"
+    : status === "completed" && result && !recorded && (result.partial || findings.length === 0 || proposal?.status === "expired") ? "Investigate again"
     : null;
   const panel = (
     <Panel className={styles.panel} aria-labelledby="investigation">
@@ -130,8 +132,9 @@ function RunView({ run, earlier, heading, startForm, onSaved }: RunViewProps) {
       </h2>
       {/* Changes only with the stage, so that screen readers are not flooded with every search. */}
       <div role="status" className={styles.news}>
-        {!ended && <p>{unread ? "The investigation has ended." : describeState(status, progress, result)}</p>}
-        {waiting && <p className={styles.warning}>{waiting}</p>}
+        {!ended && <p>{unread ? "The investigation has ended." : describeState(status, progress, result, resumed)}</p>}
+        {/* After a decision, the proposal says it. */}
+        {waiting && !resumed && <p className={styles.warning}>{waiting}</p>}
       </div>
       {recorded && <p className={styles.muted}>{recorded.message}</p>}
       <Problem error={ended ?? undefined} ended={ended !== null} />
@@ -142,11 +145,14 @@ function RunView({ run, earlier, heading, startForm, onSaved }: RunViewProps) {
         </div>
       )}
       {failure && <p className={styles.error}>{failure.message}</p>}
-      <Notices notices={notices} partial={result?.partial} />
-      {result && findings.length > 0 && <Findings findings={findings} evidence={result.evidence} />}
+      <Notices notices={notices} partial={shown?.partial} />
+      {shown && findings.length > 0 && <Findings findings={findings} evidence={shown.evidence} />}
+      {proposal && (
+        <ProposalCard approval={proposal} ticket={progress.ticket} connection={resumed ? waiting : null} ended={ended !== null} onDecided={goOn} onOver={refresh} />
+      )}
       <Steps progress={progress} />
       {!active && !ended && <p><Link href={`/investigations/${run.id}`}>See how this investigation worked</Link></p>}
-      {active && !ended && <Cancel runId={run.id} what="investigation" onDone={refresh} onFocusChange={(has) => (cancelFocused.current = has)} />}
+      {active && !resumed && !ended && <Cancel runId={run.id} what="investigation" onDone={refresh} onFocusChange={(has) => (cancelFocused.current = has)} />}
       {again && !ended && startForm(again)}
     </Panel>
   );
@@ -154,16 +160,19 @@ function RunView({ run, earlier, heading, startForm, onSaved }: RunViewProps) {
   return <>{panel}{earlier && findings.length === 0 && <EarlierFindings {...earlier} />}</>;
 }
 
-function describeState(status: LoadedRun["status"], { current, stages }: Progress, result: RunResult | null): string {
+function describeState(status: LoadedRun["status"], { current, stages }: Progress, result: RunResult | null, resumed: boolean): string {
   if (status === "queued") return "Waiting to start…";
   if (status === "running") {
+    if (resumed) return "The decision is saved. Finishing…";
     return current === null ? "Starting…" : `Step ${current + 1} of ${stages.length}: ${stages[current]!.name}`;
   }
   if (status === "failed") return "The investigation failed. What it had collected is kept.";
   if (status === "cancelled") return "The investigation was cancelled. What it had collected is kept.";
   if (!result) return "Loading the result…";
   const count = result.findings.length;
-  if (count > 0) return `${count} likely ${count === 1 ? "cause" : "causes"} found.`;
+  if (count > 0) {
+    return `${count} likely ${count === 1 ? "cause" : "causes"} found.${status === "waiting_approval" ? " A proposed ticket needs your decision." : ""}`;
+  }
   return result.notices.some(({ code }) => code === "nothing_searched") ? "Nothing could be searched." : "No cause was found.";
 }
 

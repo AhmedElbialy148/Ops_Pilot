@@ -9,7 +9,7 @@ import { advanceRun } from "@/server/runs/execute";
 import { LeaseLost, takeLease } from "@/server/runs/lease";
 import { everything, savedFor, scripted, textOf, type TestRun } from "../agent/helpers";
 import { removeCreatedGuests } from "../access/helpers";
-import { as, asked, expireLease, inOwnProcess, investigated, owner, readRun, received, savedStates, started, stored, until, type Kill } from "./helpers";
+import { as, asked, decided, expireLease, inOwnProcess, investigated, owner, proposed, readRun, received, savedStates, started, stored, until, type Kill } from "./helpers";
 
 vi.mock("next/headers", async () => (await import("./helpers")).headersMock());
 vi.mock("next/server", async (original) => (await import("./helpers")).serverMock(original as () => Promise<object>));
@@ -27,31 +27,54 @@ async function outcome(ref: TestRun) {
   return { ...saved, run, segment: segment as number };
 }
 
-/** Of the recorded investigation: eight steps, each saved first as a step and then as the state, after the start. */
-const MOMENTS: [Kill["before"], number][] = [["save the state", 10], ["save a step", 9], ["save a tool call", 4], ["end the run", 1]];
-const KILLS: Kill[] = MOMENTS.flatMap(([before, count]) => Array.from({ length: count }, (_, n) => ({ before, nth: n + 1 })));
+type Moments = [Kill["before"], number][];
+const killsOf = (moments: Moments) => moments.flatMap(([before, count]) => Array.from({ length: count }, (_, n): Kill => ({ before, nth: n + 1 })));
+
+/** Of the recorded investigation until its pause: each step is saved first as a step and then as the state. */
+const MOMENTS: Moments = [["save the state", 10], ["save a step", 10], ["save a tool call", 4], ["save the proposal", 1], ["pause", 1]];
+/** After the ticket was approved. */
+const LATER: Moments = [["save the state", 3], ["save a step", 4], ["create the ticket", 1], ["end the run", 1]];
 
 describe("a killed server", () => {
   let expected: Awaited<ReturnType<typeof outcome>>;
   beforeAll(async () => {
-    const { ref } = await newRun();
+    const { me, ref } = await newRun();
     // The kills below cover every moment only as long as these numbers are right.
     expect(JSON.parse(await inOwnProcess(ref))).toEqual(Object.fromEntries(MOMENTS));
+    expect((await outcome(ref)).run.status).toBe("waiting_approval");
+    await decided(me, ref.runId);
+    expect(JSON.parse(await inOwnProcess(ref))).toEqual(Object.fromEntries(LATER));
     expected = await outcome(ref);
-    expect(expected.run.status).toBe("completed");
+    expect(expected).toMatchObject({ segment: 2, run: { status: "completed" }, proposals: [{ status: "approved" }], tickets: [{ number: 1 }] });
   }, 30_000);
 
-  it.concurrent.each(KILLS)("before it could $before ($nth) loses and repeats nothing", async (kill) => {
+  it.concurrent.each(killsOf(MOMENTS))("before it could $before ($nth) loses and repeats nothing", async (kill) => {
     const { me, run, ref } = await newRun();
     expect(await inOwnProcess(ref, kill)).toBe("killed");
     expect(await stored(run.id)).toMatchObject({ status: "running", segment: 1 });
     const seen = (await savedFor(ref)).events;
     await expireLease(run.id);
+    expect((await received(await as(me).events(run.id))).at(-1)!.data).toEqual({ status: "waiting_approval" });
+    await decided(me, run.id);
     const events = await received(await as(me).events(run.id));
     expect(events.map((event) => event.id)).toEqual(expected.events.map((event) => event.seq));
     const after = await outcome(ref);
-    expect(after).toEqual({ ...expected, segment: 2 });
+    expect(after).toEqual({ ...expected, segment: 3 });
     expect(after.events.slice(0, seen.length)).toEqual(seen);
+    expect(await savedStates(run.id)).toBe(0);
+  }, 60_000);
+
+  // One of them is killed after the ticket was created, and before that step was saved.
+  it.concurrent.each(killsOf(LATER))("after the approval, before it could $before ($nth), leaves one ticket", async (kill) => {
+    const me = await owner();
+    const run = await proposed(me);
+    const ref = { workspaceId: me.workspaceId, runId: run.id } as TestRun;
+    await decided(me, run.id);
+    expect(await inOwnProcess(ref, kill)).toBe("killed");
+    expect(await stored(run.id)).toMatchObject({ status: "running", segment: 2 });
+    await expireLease(run.id);
+    await received(await as(me).events(run.id));
+    expect(await outcome(ref)).toEqual({ ...expected, segment: 3 });
     expect(await savedStates(run.id)).toBe(0);
   }, 60_000);
 
@@ -62,14 +85,14 @@ describe("a killed server", () => {
     expect((await stored(run.id)).segment).toBe(1);
     await pool().query("update public.runs set lease_until = clock_timestamp() + interval '2 seconds' where id = $1", [run.id]);
     const from = performance.now();
-    expect((await received(await as(me).events(run.id))).at(-1)!.data).toEqual({ status: "completed" });
+    expect((await received(await as(me).events(run.id))).at(-1)!.data).toEqual({ status: "waiting_approval" });
     expect(performance.now() - from).toBeGreaterThan(1_500);
   });
 });
 
 describe("a question whose server is killed", () => {
   /** Of the recorded answer: four steps, and no search. */
-  const QUESTION_MOMENTS: [Kill["before"], number][] = [["save the state", 6], ["save a step", 5], ["end the run", 1]];
+  const QUESTION_MOMENTS: Moments = [["save the state", 6], ["save a step", 5], ["end the run", 1]];
 
   async function newQuestion() {
     const me = await owner();
@@ -89,8 +112,7 @@ describe("a question whose server is killed", () => {
     expect(expected).toMatchObject({ run: { status: "completed" }, modelCalls: 2 });
 
     // The first moment is before anything was saved. The others follow for completeness.
-    const kills = QUESTION_MOMENTS.flatMap(([before, count]) => Array.from({ length: count }, (_, n): Kill => ({ before, nth: n + 1 })));
-    await Promise.all(kills.map(async (kill) => {
+    await Promise.all(killsOf(QUESTION_MOMENTS).map(async (kill) => {
       const one = await newQuestion();
       const { me, first, ref } = one;
       const before = await outcome(first);
@@ -113,7 +135,7 @@ describe.concurrent("two servers", () => {
     const streams = Promise.all(Array.from({ length: 3 }, async () => received(await as(me).events(run.id))));
     await Promise.all([printed, streams, advanceRun(ref), advanceRun(ref)]);
     expect((await outcome(ref)).segment).toBe(1);
-    for (const events of await streams) expect(events.at(-1)!.data).toEqual({ status: "completed" });
+    for (const events of await streams) expect(events.at(-1)!.data).toEqual({ status: "waiting_approval" });
     expect((await printed).filter((text) => text !== "{}").length).toBeLessThanOrEqual(1);
   }, 30_000);
 
@@ -126,12 +148,13 @@ describe.concurrent("two servers", () => {
     await expireLease(run.id);
     await advanceRun(ref);
     const after = await outcome(ref);
-    expect(after).toMatchObject({ segment: 2, run: { status: "completed" } });
+    expect(after).toMatchObject({ segment: 2, run: { status: "waiting_approval" } });
+    const states = await savedStates(run.id);
     answer(everything());
     await late;
     expect(await outcome(ref)).toEqual(after);
     expect(requests).toHaveLength(2);
-    expect(await savedStates(run.id)).toBe(0);
+    expect(await savedStates(run.id)).toBe(states);
   });
 
   it("refuses every kind of write once the lease has run out, even if nobody took over", async () => {
@@ -147,7 +170,7 @@ describe.concurrent("two servers", () => {
     const before = await outcome(ref);
 
     const work = vi.fn();
-    for (const attempt of [() => lease.write(work), () => lease.complete(), () => lease.fail("internal"), save]) {
+    for (const attempt of [() => lease.write(work), () => lease.wait(), () => lease.complete(), () => lease.fail("internal"), save]) {
       await expect(attempt()).rejects.toThrow(LeaseLost);
     }
     expect(work).not.toHaveBeenCalled();
@@ -185,7 +208,7 @@ describe.concurrent("parts of a run", () => {
       expect(after.lease_until.getTime()).toBeLessThan(Date.now() + 500);
     }
     const events = await received(await as(me).events(run.id));
-    expect(events.at(-1)!.data).toEqual({ status: "completed" });
+    expect(events.at(-1)!.data).toEqual({ status: "waiting_approval" });
     expect(new Set(events.map((event) => event.id)).size).toBe(events.length);
     expect((await stored(run.id)).segment).toBe(4);
   });

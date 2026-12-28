@@ -61,7 +61,7 @@ const SAMPLES: Sample[] = [
 ];
 
 const stateOf = async (workspaceIds: string[]) => {
-  const tables = ["workspaces", "projects", "incidents", "incident_events", "log_events", "change_events", "documents", "passages"];
+  const tables = ["workspaces", "projects", "incidents", "incident_events", "log_events", "change_events", "documents", "passages", "tickets"];
   const all: Record<string, unknown[]> = {};
   for (const table of tables) {
     const { rows } = await pool().query(

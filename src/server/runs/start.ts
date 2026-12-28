@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { expireProposals } from "@/server/approvals/expiry";
 import type { Session } from "@/server/auth/session";
 import { transaction } from "@/server/db/privileged";
 import { ProblemError } from "@/server/http/problem";
@@ -27,6 +28,8 @@ export async function startRun(
   if (!isIncidentId(incidentId)) throw incidentNotFound();
   const { simulateFailure } = parse(startSchema, input);
   const { workspaceId } = viewer;
+  // A run whose proposal has expired is over, and must not count as active below.
+  await expireProposals(workspaceId);
 
   return transaction(async (db) => {
     // The strongest lock on the workspace comes first (see lockProject). It also puts the workspace's starts in a row.

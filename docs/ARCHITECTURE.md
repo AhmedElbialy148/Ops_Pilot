@@ -92,7 +92,7 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 - Starting a run stores it as `queued` and replies at once. Work starts after the response, using Next.js `after()`. That call is best-effort, so nothing depends on it finishing.
 - A server must hold the run's lease to advance it. A lease lasts 30 seconds and is renewed every 3, so a run whose server stopped can continue after at most 30 seconds. Each new lease raises the run's `segment` number. Every write, LangGraph's checkpoints included, locks the run and is refused unless segment, status and lease time still fit. Times are compared on the database's clock.
 - A segment stops at the next step boundary after 200 seconds, or earlier if the run finishes or pauses. One step may take at most 60 seconds.
-- Any viewer's event stream that finds an active run with no live lease starts the next segment, with at most the time that its own request has left. If nobody is watching, the run waits. The hourly cleanup closes abandoned runs in every workspace: a run whose proposal was approved but has made no progress for 1 hour gets its ticket and is completed; a proposal still unanswered 24 hours after it was made becomes `expired` and its run is completed without a ticket; any other run with no progress for 24 hours is marked failed.
+- Any viewer's event stream that finds an active run with no live lease starts the next segment, with at most the time that its own request has left. If nobody is watching, the run waits. The hourly cleanup (`private.close_abandoned_runs()`, built, scheduled in T-018) closes abandoned runs in every workspace: a run whose proposal was approved but has made no progress for 1 hour gets its ticket and is completed; a proposal still unanswered 24 hours after it was made becomes `expired` and its run is completed without a ticket; any other run with no progress for 24 hours is marked failed.
 - After an unexpected error, the run pauses for 5 seconds and the next segment tries again. After 20 segments it is marked failed, so a run that breaks its server each time does not go on for ever.
 - Cancelling takes effect at once: later writes are refused, and the working server notices when it next renews its lease.
 - Cancelling a run also closes its pending proposal as `cancelled`, in the same transaction. A decision is accepted only while the run is waiting for it.
@@ -102,7 +102,14 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 - Every progress event is stored with an increasing number. The stream replays from the last number the browser saw, then asks the table once a second. A status and its event are stored together, so the stream cannot miss the last one.
 - If the run has no saved checkpoint yet, it starts from its original input; otherwise it continues from the checkpoint. A step in progress when a server stops may run again, so every step's writes must be safe to repeat.
 
-Graph steps: `collect` (the model asks) ⇄ `use_tools` (read-only tools answer) → `analyse` ⇄ `validate_citations` (one correction at most) → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. The steps for tickets are planned; the others are built. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions have a graph of their own: `collect` ⇄ `use_tools` → `answer` ⇄ `validate_citations` (one correction at most) → `finish`. It has no step for tickets.
+Graph steps: `collect` (the model asks) ⇄ `use_tools` (read-only tools answer) → `analyse` ⇄ `validate_citations` (one correction at most) → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. A ticket is proposed only when a finding is well supported or plausible; otherwise the run goes from `validate_citations` to `finish`. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions have a graph of their own: `collect` ⇄ `use_tools` → `answer` ⇄ `validate_citations` (one correction at most) → `finish`. It has no step for tickets.
+
+How a ticket is proposed and approved, in `graph.ts`, `proposal.ts` and `src/server/approvals`:
+
+- **Proposal:** the model drafts a title and a body from the findings and the evidence that they cite. Code adds the list of evidence and the incident, and masks secrets again. If the model fails, invents a label or has no call left, code writes the text from the best finding, so the run never fails for the lack of a draft. The exact text and its hash are saved before the pause.
+- **Pause:** `await_approval` contains only LangGraph's `interrupt()`. The run becomes `waiting_approval`, gives up its lease and keeps its checkpoints. Nothing works on it while it waits.
+- **Going on:** the decision sets the run to `running` without a lease, so the rest of the request, or any viewer's stream, continues it. The next step is chosen by the decision in the database. The value with which the pause was ended is ignored.
+- **Certainty:** `private.create_ticket` is the only code that adds a ticket, for the graph and for the closing of abandoned runs. Once a ticket is approved, the run can no longer be cancelled, and it ends with its ticket even after 20 segments or without an AI key.
 
 How a question is answered, in `question-graph.ts` and `context.ts`:
 
@@ -154,6 +161,8 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Server stops mid-run (R-07) | Lease expires | "Reconnecting", then progress continues | Next viewer's stream starts a new segment | Runs |
 | Two servers advance one run (R-07) | Old segment number rejected on write | Nothing | The late server stops | Runs |
 | Decision sent twice or late (R-09) | Conditional update changes no row | "Already approved", or expired | None needed | Approvals |
+| Server stops after an approval (R-09) | Run is active without a lease | "Creating the ticket…" | Next viewer's stream creates it, or the hourly cleanup after 1 hour | Runs |
+| Reply to a decision is lost (R-09) | The browser gets no answer | "The decision may not be saved" | Send it again; the reply then says what was decided | Approvals |
 | Cross-workspace request (QA-01) | No row visible | Not found | None needed | Auth |
 | AI provider quota or outage, or replies without content | 429, 5xx, timeout, or the check of the reply | Failed run with the reason and a Retry button | Two retries with increasing delay; evidence is kept, and a guest gets the run back | Agent |
 | One tool keeps failing | Two failed attempts recorded | "Partial evidence" warning | Run continues without it | Agent |
@@ -179,7 +188,7 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Behaviour | Status |
 |---|---|
 | LangGraph continues a thread with `invoke(null, config)` and raises an error if no checkpoint exists ([docs](https://docs.langchain.com/oss/javascript/langgraph/checkpointers)) | Verified in docs; tested in T-003 |
-| A step containing `interrupt()` restarts from its beginning on resume ([docs](https://docs.langchain.com/oss/javascript/langgraph/interrupts)) | Verified in docs |
+| A step containing `interrupt()` restarts from its beginning on resume ([docs](https://docs.langchain.com/oss/javascript/langgraph/interrupts)), and a paused graph still reports that step as a task | Verified in docs, and in T-012 with killed servers |
 | `PostgresSaver` accepts a custom schema ([reference](https://reference.langchain.com/javascript/langchain-langgraph-checkpoint-postgres/index/PostgresSaver)) | Verified in docs |
 | `PostgresSaver` works through Supabase's transaction pooler, which does not support prepared statements ([docs](https://supabase.com/docs/guides/database/connecting-to-postgres)) | Verified locally on Supabase's pooler (T-003). The real graph too (T-008, 2026-12-27, Supavisor in transaction mode): 12 runs, each with its process killed at another moment, continued and completed with every event once, and 30 runs at once through 5 connections completed. Confirm on the hosted project before deploying |
 | `after()` is best-effort and bounded by the route's time limit ([docs](https://nextjs.org/docs/app/api-reference/functions/after)) | Verified in docs, and locally with a production build: a run completes with nobody watching. Not tested on Vercel |

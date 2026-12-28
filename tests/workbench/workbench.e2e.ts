@@ -108,9 +108,17 @@ async function heldRun(db: pg.Pool, incidentId: string) {
 
 const panel = (page: Page) => page.getByRole("region", { name: /^Investigation/ });
 const heading = (page: Page) => panel(page).getByRole("heading", { level: 2 });
-const news = (page: Page) => panel(page).getByRole("status");
+/** The first one is about the run. A proposal has one of its own. */
+const news = (page: Page) => panel(page).getByRole("status").first();
 const stages = (page: Page) => panel(page).getByRole("list", { name: "Stages" }).getByRole("listitem");
 const activity = (page: Page) => panel(page).getByRole("list", { name: "Activity" }).getByRole("listitem");
+
+/** Waits for the proposal of an investigation, and approves it. */
+async function approve(page: Page) {
+  await expect(heading(page)).toHaveText(/Waiting for approval/, { timeout: 30_000 });
+  await panel(page).getByRole("button", { name: "Approve" }).click();
+  await expect(heading(page)).toHaveText(/Finished/, { timeout: 30_000 });
+}
 
 /** Keeps every text that a screen reader would announce from the panel, from now on. */
 const listen = (page: Page) => page.evaluate(() => {
@@ -137,11 +145,13 @@ test("a guest starts an investigation and reads its findings without reloading",
   await expect(page.getByRole("heading", { name: "Status Investigating" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Timeline" }).getByRole("listitem").first())
     .toContainText("You changed the status from Open to Investigating");
-  await expect(heading(page)).toHaveText(/Finished/, { timeout: 30_000 });
+  await expect(heading(page)).toHaveText(/Waiting for approval/, { timeout: 30_000 });
   await expect(heading(page)).toBeFocused();
+  await expect(news(page)).toHaveText("1 likely cause found. A proposed ticket needs your decision.");
+  await approve(page);
 
   await expect(news(page)).toHaveText("1 likely cause found.");
-  await expect(stages(page)).toHaveText([/Collect evidence\s*Done/, /Analyse\s*Done/, /Check citations\s*Done/, /Finish\s*Done/]);
+  await expect(stages(page)).toHaveText([/Collect evidence\s*Done/, /Analyse\s*Done/, /Check citations\s*Done/, /Approval\s*Done/, /Finish\s*Done/]);
   await expect(activity(page).first()).toContainText(/Searched the logs: \d+ logs/);
   await expect(panel(page).getByRole("article")).toContainText("A settings change made the connection pool too small");
   const steps = await activity(page).allInnerTexts();
@@ -157,14 +167,14 @@ test("steps appear in order, and a reload in the middle shows the same steps and
   await expect(news(page)).toHaveText("Starting…");
   await listen(page);
   await run.step("collect");
-  await expect(news(page)).toHaveText("Step 1 of 4: Collect evidence");
+  await expect(news(page)).toHaveText("Step 1 of 5: Collect evidence");
   await run.step("use_tools");
   await run.tool("search_logs", 1, "42 logs, and there are more. Search again with a service.");
   await run.tool("list_changes");
   await expect(activity(page)).toHaveText([/Done\s*Searched the logs: 42 logs, and there are more\s*12 ms/, /Running\s*Checking recent changes/]);
-  await expect(stages(page)).toHaveText([/Running/, /Waiting/, /Waiting/, /Waiting/]);
+  await expect(stages(page)).toHaveText([/Running/, /Waiting/, /Waiting/, /Waiting/, /Waiting/]);
   await expect(stages(page).first()).toHaveAttribute("aria-current", "step");
-  expect(await heard(page)).toEqual(["Step 1 of 4: Collect evidence"]);
+  expect(await heard(page)).toEqual(["Step 1 of 5: Collect evidence"]);
   await expectUsable(page);
   await page.screenshot({ path: info.outputPath("running.png"), fullPage: true });
 
@@ -177,16 +187,16 @@ test("steps appear in order, and a reload in the middle shows the same steps and
   await run.say("tool_finished", { tool: "list_changes", attempt: 1, status: "ok", durationMs: 5, summary: "3 changes.", evidenceIds: [] });
   await expect(activity(page)).toHaveText([/Searched the logs/, /Done\s*Checked recent changes: 3 changes/]);
   await run.step("analyse");
-  await expect(news(page)).toHaveText("Step 2 of 4: Analyse");
+  await expect(news(page)).toHaveText("Step 2 of 5: Analyse");
   await run.step("validate_citations");
-  await expect(news(page)).toHaveText("Step 3 of 4: Check citations");
+  await expect(news(page)).toHaveText("Step 3 of 5: Check citations");
   await run.find({ title: "The provider is slow", explanation: "It answers late.", supporting: "slow", contradicting: "fast" });
   await run.step("finish");
   await run.end("completed");
   await expect(panel(page).getByRole("article")).toContainText("The provider is slow");
   await expect(activity(page)).toHaveCount(2);
   const all = await heard(page);
-  expect(all.slice(0, 2)).toEqual(["Step 2 of 4: Analyse", "Step 3 of 4: Check citations"]);
+  expect(all.slice(0, 2)).toEqual(["Step 2 of 5: Analyse", "Step 3 of 5: Check citations"]);
   expect(all.at(-1)).toBe("1 likely cause found.");
   expect(all.length).toBeLessThanOrEqual(5);
 });
@@ -326,7 +336,7 @@ test("a failed run says why and can be tried again", async ({ page, db }, info) 
   await page.screenshot({ path: info.outputPath("failed.png"), fullPage: true });
 
   await panel(page).getByRole("button", { name: "Try again" }).click();
-  await expect(heading(page)).toHaveText(/Finished/, { timeout: 30_000 });
+  await approve(page);
   await expect(panel(page)).not.toContainText(message);
   await expect(panel(page).getByRole("article")).toHaveCount(1);
 });
@@ -392,7 +402,7 @@ test("findings stay on the page while a new investigation runs, and after it fai
 
   // Findings of its own take their place, without a reload.
   await panel(page).getByRole("button", { name: "Try again" }).click();
-  await expect(heading(page)).toHaveText(/Finished/, { timeout: 30_000 });
+  await expect(heading(page)).toHaveText(/Waiting for approval/, { timeout: 30_000 });
   await expect(panel(page).getByRole("article")).toHaveCount(1);
   await expect(earlier).toHaveCount(0);
 });
@@ -419,7 +429,7 @@ test("a lost connection is shown, and the run is picked up again by itself", asy
   await page.route("**/api/runs/*/events", (route) => route.abort());
   await page.reload();
   await expect(news(page)).toContainText("Connection lost. Reconnecting…");
-  await expect(news(page)).toContainText("Step 1 of 4: Collect evidence");
+  await expect(news(page)).toContainText("Step 1 of 5: Collect evidence");
   await expectUsable(page);
   // A reply that is not a stream makes the browser give up. The page must not.
   await page.unroute("**/api/runs/*/events");
@@ -427,7 +437,7 @@ test("a lost connection is shown, and the run is picked up again by itself", asy
   await page.waitForResponse((reply) => reply.url().endsWith("/events") && reply.status() === 204);
   await run.step("analyse");
   await page.unroute("**/api/runs/*/events");
-  await expect(news(page)).toHaveText("Step 2 of 4: Analyse", { timeout: 20_000 });
+  await expect(news(page)).toHaveText("Step 2 of 5: Analyse", { timeout: 20_000 });
   // It also notices an end that it missed.
   await page.route("**/api/runs/*/events", (route) => route.fulfill({ status: 204 }));
   await page.reload();
@@ -451,7 +461,7 @@ test("a page that gets no stream, because too many are open, stays calm and pick
   });
   await page.reload();
   await expect(news(page)).toContainText("Live progress is paused. Reconnecting…");
-  await expect(news(page)).toContainText("Step 1 of 4: Collect evidence");
+  await expect(news(page)).toContainText("Step 1 of 5: Collect evidence");
   await expectUsable(page);
   await page.screenshot({ path: info.outputPath("paused.png"), fullPage: true });
   await page.waitForTimeout(8_000);
@@ -461,7 +471,7 @@ test("a page that gets no stream, because too many are open, stays calm and pick
 
   await db.query("delete from public.run_streams where run_id = $1", [run.id]);
   await run.step("analyse");
-  await expect(news(page)).toHaveText("Step 2 of 4: Analyse", { timeout: 25_000 });
+  await expect(news(page)).toHaveText("Step 2 of 5: Analyse", { timeout: 25_000 });
   await run.end("cancelled");
   await expect(heading(page)).toHaveText(/Cancelled/);
 });
@@ -471,7 +481,7 @@ test("a demo that ends during a run leads back to the start", async ({ page, db 
   const run = await heldRun(db, incidentId);
   await run.step("collect");
   await page.reload();
-  await expect(news(page)).toHaveText("Step 1 of 4: Collect evidence");
+  await expect(news(page)).toHaveText("Step 1 of 5: Collect evidence");
   await db.query("update public.workspaces set expires_at = now() - interval '1 second' where id = $1", [run.workspaceId]);
   await expect(panel(page).getByRole("alert").first()).toContainText("This demo has ended", { timeout: 20_000 });
   await expect(panel(page).getByRole("button")).toHaveCount(0);
@@ -521,7 +531,7 @@ test("the log search can be made to fail once, only in the demo shop", async ({ 
   const incidentId = await openIncident(page);
   await panel(page).getByRole("checkbox", { name: /Make the log search fail once/ }).check();
   await panel(page).getByRole("button", { name: "Start investigation" }).click();
-  await expect(heading(page)).toHaveText(/Finished/, { timeout: 30_000 });
+  await approve(page);
   await expect(activity(page).nth(0)).toHaveText(/^Failed\s*The log search failed/);
   await expect(activity(page).nth(1)).toHaveText(/^Done\s*Searched the logs, second try: \d+ logs/);
   await expect(panel(page).getByRole("article")).toHaveCount(1);

@@ -88,13 +88,13 @@
   border-top: 1px dashed var(--border-strong);
   content: "";
 }
-.diagram li[data-state="running"] { border-color: var(--warning); }
+.diagram li:is([data-state="running"], [data-state="decision"]) { border-color: var(--warning); }
 .diagram li[data-state="done"] { border-color: var(--success-border); }
 .diagram li[data-state="stopped"] { border-color: var(--danger-border); }
 .stage { color: var(--text-strong); font-weight: 700; }
 .number { color: var(--text-muted); font-weight: 500; }
 .state { color: var(--text-muted); }
-[data-state="running"] > .state, [data-state="refused"] > .state { color: var(--warning); }
+[data-state="running"] > .state, [data-state="decision"] > .state, [data-state="refused"] > .state { color: var(--warning); }
 [data-state="done"] > .state, [data-state="ok"] > .state { color: var(--success); }
 [data-state="failed"] > .state, [data-state="stopped"] > .state { color: var(--danger); }
 

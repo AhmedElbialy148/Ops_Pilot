@@ -14,7 +14,7 @@ import { describeTool, TOOL_NAMES, type Toolbox, type ToolName, type ToolResult,
 // The part that investigations and questions share: how steps are reported, and how evidence is collected.
 
 /** Steps that send something to the AI provider. A runbook search sends its query, to compare it by meaning. */
-const USES_AI: readonly string[] = ["collect", "use_tools", "analyse", "answer"];
+const USES_AI: readonly string[] = ["collect", "use_tools", "analyse", "answer", "propose_ticket"];
 const CALLS_PER_TURN = 4;
 const TOOL_ATTEMPTS = 2;
 /** With four calls and two attempts each, a step stays under 60 seconds. */
@@ -22,6 +22,8 @@ const TOOL_MS = 6_000;
 
 export type AgentDeps = {
   scope: ToolScope;
+  /** For the text of a ticket. */
+  incident: { number: number; title: string };
   store: Store;
   tools: Toolbox;
   model: ChatModel;

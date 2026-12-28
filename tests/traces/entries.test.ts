@@ -43,6 +43,33 @@ it("keeps what was cut off, and a denied call whose event was never stored", () 
   ]);
 });
 
+it("shows a proposal, the decision and the ticket in their order", () => {
+  const proposal = (change: object = {}) => ({
+    id: "a", runId: "r", status: "approved" as const, title: "Restore the pool", body: "Use ghp_abcdefghijklmnopqrstuvwxyz", payloadHash: "", createdAt: at(1),
+    expiresAt: at(50), incident: { id: "i", number: 1, title: "x" }, decision: { by: "The owner", at: at(4), reason: null }, ticket: null, ...change,
+  });
+  const paused = [
+    event(0, "run_status:running", "run_status", { status: "running" }), event(1, "approval", "approval_requested", { id: "a", title: "Restore the pool" }),
+    event(2, "run_status:waiting_approval", "run_status", { status: "waiting_approval" }),
+  ];
+  const pending = proposal({ status: "pending", decision: null });
+  expect(traceEntries(paused, [], pending).slice(1)).toEqual([
+    { kind: "proposal", at: at(1), title: "Restore the pool", body: "Use [masked]" }, { kind: "status", at: at(2), status: "waiting_approval", failure: null },
+  ]);
+  const went = [
+    ...paused, event(4, "run_status:running:decided", "run_status", { status: "running" }), event(5, "ticket", "ticket_created", { id: "t", number: 7 }),
+    event(6, "run_status:completed", "run_status", { status: "completed" }),
+  ];
+  expect(traceEntries(went, [], proposal()).slice(3)).toEqual([
+    { kind: "decision", at: at(4), status: "approved", by: "The owner", reason: null },
+    { kind: "status", at: at(4), status: "running", failure: null, again: true }, { kind: "ticket", at: at(5), number: 7 },
+    { kind: "status", at: at(6), status: "completed", failure: null },
+  ]);
+  expect(traceEntries([...paused, event(9, "run_status:completed", "run_status", { status: "completed" })], [], proposal({ status: "expired", decision: null })).slice(3)).toEqual([
+    { kind: "decision", at: at(9), status: "expired", by: null, reason: null }, { kind: "status", at: at(9), status: "completed", failure: null },
+  ]);
+});
+
 it("describes a failure in the words for people, whatever was stored with it", () => {
   const failed = (code: string) => traceEntries(
     [event(1, "run_status:failed", "run_status", { status: "failed", failure: { code, message: "connect ECONNREFUSED 10.0.0.1" } })], []);

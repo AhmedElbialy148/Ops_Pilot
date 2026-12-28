@@ -59,6 +59,18 @@ export const ROWS: string[] = [
    insert into public.answer_evidence (workspace_id, investigation_id, run_id, evidence_id)
    select q.workspace_id, q.investigation_id, q.id, e.id
    from question q join public.evidence e on e.investigation_id = q.investigation_id`,
+  // The approved proposal of that investigation, with its ticket.
+  `with approval as (
+     insert into public.approvals (workspace_id, investigation_id, run_id, status, title, body, payload_hash, decided_by, decided_at)
+     select r.workspace_id, r.investigation_id, r.id, 'approved', 'Fix it', 'It failed.', 'sha256:' || repeat('0', 64), m.user_id, now()
+     from public.runs r join public.evidence e on e.run_id = r.id
+     join public.memberships m on m.workspace_id = r.workspace_id
+     where r.workspace_id = $1 and e.source = 'log:1' and e.locator = 'web / error' and e.snapshot = 'Failed'
+     returning id, workspace_id, investigation_id
+   )
+   insert into public.tickets (workspace_id, incident_id, approval_id, number, title, body, position)
+   select a.workspace_id, v.incident_id, a.id, 1, 'Fix it', 'It failed.', 1
+   from approval a join public.investigations v on v.id = a.investigation_id`,
 ];
 
 /** Tables that may exist without a workspace_id column. */

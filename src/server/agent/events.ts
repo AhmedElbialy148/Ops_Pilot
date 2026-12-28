@@ -24,6 +24,8 @@ export type AgentEvent = {
   | { type: "tool_denied"; data: { tool: string; reason: string } }
   | { type: "warning"; data: Notice }
   | { type: "finding"; data: { id: string; title: string; component: string; causeCategory: string; qualifier: string } }
+  // ticket_created is stored by private.create_ticket(), together with the ticket.
+  | { type: "approval_requested"; data: { id: string; title: string } }
 );
 
 /** Must fail when this server may no longer advance the run. That stops the step before its state is saved. */

@@ -315,7 +315,7 @@ it("masks secrets in the question, everywhere", async () => {
   expect(page).toContain("How this question was answered");
   const list = await listed(me);
   expect(list.items.map((item) => item.question)).toEqual(["Is password=[masked] wrong?", null]);
-  const { questions } = await workbench({ workspaceId: me.workspaceId, role: "owner", runsUsed: 0 }, incidentId);
+  const { questions } = await workbench({ workspaceId: me.workspaceId, userId: me.userId, role: "owner", runsUsed: 0 }, incidentId);
   expect(questions).toMatchObject({ ready: true, older: 0, asked: [{ id: run.id, events: [], result: { answer: { text: NOT_COVERED } } }] });
   for (const text of [rows, page, list, questions, requests.map((request) => textOf(request.messages))]) {
     expect(JSON.stringify(text)).not.toContain("correct-horse");

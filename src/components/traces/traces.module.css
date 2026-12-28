@@ -41,6 +41,8 @@
 /* Any length, any characters, and its direction must not leak out. */
 .what p { overflow-wrap: anywhere; unicode-bidi: isolate; }
 
+.what .proposal { max-width: 80ch; margin-top: 4px; white-space: pre-wrap; }
+
 .trace li[data-tone="danger"] :is(.tag, .outcome) { color: var(--danger); }
 .trace li[data-tone="warning"] :is(.tag, .outcome) { color: var(--warning); }
 .trace li[data-tone="success"] :is(.tag, .outcome) { color: var(--success); }

@@ -2,7 +2,9 @@ import styles from "./investigation.module.css";
 import type { Activity, Progress, StageState } from "./progress";
 import { formatDuration } from "./words";
 
-const STAGE: Record<StageState, string> = { waiting: "Waiting", running: "Running", done: "Done", stopped: "Stopped" };
+const STAGE: Record<StageState, string> = {
+  waiting: "Waiting", running: "Running", decision: "Needs a decision", done: "Done", skipped: "Not needed", stopped: "Stopped",
+};
 const STATE: Record<Activity["state"], string> = {
   running: "Running", ok: "Done", failed: "Failed", refused: "Refused", stopped: "Stopped",
 };
@@ -14,7 +16,7 @@ export function Steps({ progress: { stages, activity } }: { progress: Progress }
       <h3 className={styles.subheading}>Steps</h3>
       <ol className={styles.diagram} aria-label="Stages">
         {stages.map(({ name, state }, index) => (
-          <li key={name} data-state={state} aria-current={state === "running" ? "step" : undefined}>
+          <li key={name} data-state={state} aria-current={state === "running" || state === "decision" ? "step" : undefined}>
             <span className={styles.stage}><span aria-hidden="true" className={styles.number}>{index + 1}</span> {name}</span>
             <span className={styles.state}>{STAGE[state]}</span>
           </li>

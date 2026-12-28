@@ -7,7 +7,7 @@ import { advanceRun } from "@/server/runs/execute";
 import { latestRun } from "@/server/runs/run";
 import { everything, failingRun, newRun, removeWorkspaces, savedFor, scripted, type TestRun } from "../agent/helpers";
 import { removeCreatedGuests, type Guest } from "../access/helpers";
-import { as, expireLease, failure, guest, owner, readRun, received, savedStates, started, stored, until } from "./helpers";
+import { as, decided, expireLease, failure, guest, owner, readRun, received, savedStates, started, stored, until } from "./helpers";
 
 vi.mock("next/headers", async () => (await import("./helpers")).headersMock());
 vi.mock("next/server", async (original) => (await import("./helpers")).serverMock(original as () => Promise<object>));
@@ -61,8 +61,13 @@ describe.concurrent("starting", () => {
     expect(firstStep).toBeLessThan(5_000);
     expect(events.map((event) => event.id)).toEqual(events.map((_, index) => index + 1));
     expect(events[0]).toMatchObject({ event: "run_status", data: { status: "running" } });
-    expect(events.at(-1)).toEqual({ id: events.length, event: "run_status", data: { status: "completed" } });
-    expect(await stored(run.id)).toMatchObject({ status: "completed", segment: 1, lease_until: null, finished_at: expect.any(Date) });
+    expect(events.at(-1)).toEqual({ id: events.length, event: "run_status", data: { status: "waiting_approval" } });
+    expect(await stored(run.id)).toMatchObject({ status: "waiting_approval", segment: 1, lease_until: null, finished_at: null });
+    // The same after a decision: the reply comes first, and the rest of the run after it.
+    await decided(me, run.id);
+    expect(await stored(run.id)).toMatchObject({ status: "running", segment: 1 });
+    await as(me).scheduled().at(-1)!();
+    expect(await stored(run.id)).toMatchObject({ status: "completed", segment: 2, lease_until: null, finished_at: expect.any(Date) });
     expect(await savedStates(run.id)).toBe(0);
   });
 
@@ -137,6 +142,8 @@ describe.concurrent("a simulated failure", () => {
     // The first server stops before the search, so this also proves that the choice is stored.
     await advanceRun({ workspaceId: me.workspaceId, runId: run.id }, { segmentMs: 0 });
     expect(await stored(run.id)).toMatchObject({ status: "running", segment: 1 });
+    await received(await as(me).events(run.id));
+    await decided(me, run.id);
     await received(await as(me).events(run.id));
     const result = await readRun(me, run.id);
     expect(result).toMatchObject({ status: "completed", partial: false, simulateFailure: "search_logs" });
@@ -357,13 +364,16 @@ it("shows only what the contract names", async () => {
   const me = await owner();
   const run = await started(me);
   await received(await as(me).events(run.id));
+  expect(await readRun(me, run.id)).toMatchObject({ status: "waiting_approval", proposal: { status: "pending", decision: null, ticket: null } });
+  await decided(me, run.id);
+  await received(await as(me).events(run.id));
   const result = await readRun(me, run.id);
   expect(Object.keys(result).sort()).toEqual([
     "answer", "createdAt", "evidence", "failure", "findings", "finishedAt", "id", "incidentId", "investigationId", "kind", "notices",
-    "partial", "question", "simulateFailure", "startedAt", "status", "toolCalls", "usage",
+    "partial", "proposal", "question", "simulateFailure", "startedAt", "status", "toolCalls", "usage",
   ]);
   expect(result).toMatchObject({ question: null, answer: null });
-  expect(result.usage).toEqual({ modelCalls: 4, inputTokens: null, outputTokens: null, complete: false });
+  expect(result.usage).toEqual({ modelCalls: 5, inputTokens: null, outputTokens: null, complete: false });
   const known = new Map(result.evidence.map((item) => [item.id, item]));
   for (const cited of result.findings[0]!.citations) expect(known.get(cited.evidenceId)).toMatchObject({ label: cited.label });
   expect(Object.keys(result.evidence[0]!).sort()).toEqual(["id", "kind", "label", "locator", "occurredAt", "snapshot"]);

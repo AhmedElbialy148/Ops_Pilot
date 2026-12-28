@@ -6,7 +6,7 @@ import { findTrace } from "@/server/traces/trace";
 import { findRun } from "@/server/runs/run";
 import { conclude, done, finding, labelOf, newRun, scripted, searches } from "../agent/helpers";
 import { Browser, removeCreatedGuests, type Guest } from "../access/helpers";
-import { failure, owner, readRun, started } from "../runs/helpers";
+import { decided, failure, owner, readRun, started } from "../runs/helpers";
 import { getRuns, listed, toolsIn, tracePage } from "./helpers";
 
 vi.mock("next/headers", async () => (await import("../runs/helpers")).headersMock());
@@ -40,6 +40,8 @@ it("marks a denied call, gives no result for it, and shows no secret from its ar
       { name: "search_logs", args: {} }),
     done,
     (request) => conclude(finding({ supporting: [labelOf(request, "waiting=")] })));
+  await advanceRun({ workspaceId: me.workspaceId, runId }, { model });
+  await decided(me, runId);
   await advanceRun({ workspaceId: me.workspaceId, runId }, { model });
 
   const trace = (await findTrace(me.workspaceId, runId))!;
@@ -93,11 +95,11 @@ it("separates replies with and without a token count", async () => {
     (request) => conclude(finding({ supporting: [labelOf(request, "waiting=")] })));
   await advanceRun({ workspaceId: me.workspaceId, runId }, { model });
   expect(await findTrace(me.workspaceId, runId)).toMatchObject({
-    callsWithoutUsage: 1, usage: { modelCalls: 3, inputTokens: 200, outputTokens: 20, complete: false },
+    callsWithoutUsage: 1, usage: { modelCalls: 4, inputTokens: 300, outputTokens: 30, complete: false },
   });
   const page = await tracePage(me, runId);
-  expect(page).toContain("<dt>Total tokens (incomplete)</dt><dd>220</dd>");
-  expect(page).toContain("1 of 3: not reported");
+  expect(page).toContain("<dt>Total tokens (incomplete)</dt><dd>330</dd>");
+  expect(page).toContain("1 of 4: not reported");
 });
 
 it("lists each run once over all pages, newest first, while new ones arrive", async () => {

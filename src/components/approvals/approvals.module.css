@@ -1,0 +1,51 @@
+.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin: 0; padding: 0; list-style: none; }
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  font-size: 13px;
+}
+.card[data-status="pending"] { border-color: var(--warning-border); }
+.card p { max-width: 80ch; }
+
+.heading { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; color: var(--text-strong); font-size: 14px; }
+
+/* An AI wrote it, from logs and documents: any length, any characters, and its direction must not leak out. */
+.outside { overflow-wrap: anywhere; unicode-bidi: isolate; }
+
+.ticket { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--surface); }
+.ticket h4 { margin: 0; color: var(--text-strong); font: 700 17px/1.35 var(--font-sans); }
+/* Line breaks are part of what is approved. */
+.body, .reason { white-space: pre-wrap; }
+
+.muted { color: var(--text-muted); font-size: 12px; }
+.news { color: var(--text-strong); }
+.warning { color: var(--warning); }
+.error { color: var(--danger); }
+/* Keeps its place in the document, so that it is announced, without a gap in the layout. */
+.error:empty, .news:has(> p:only-child:empty) { position: absolute; }
+
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.form label { color: var(--text-strong); font-weight: 700; }
+.form textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: 14px/1.5 var(--font-mono);
+  resize: vertical;
+}
+.form textarea[aria-invalid="true"] { border-color: var(--danger-border); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-top: 4px; }
+.pending { cursor: progress; opacity: 0.55; }
+
+.text summary { width: fit-content; padding: 4px 0; color: var(--accent); cursor: pointer; }
+.text .body { margin-top: 8px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--surface); }

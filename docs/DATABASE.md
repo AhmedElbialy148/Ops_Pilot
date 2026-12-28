@@ -1,6 +1,6 @@
 # Data model — OpsPilot
 
-Status: partly built. Engine: Supabase Postgres with `pgvector`. ORM: none; SQL migrations in `supabase/migrations`. Last changed: 2026-12-27.
+Status: partly built. Engine: Supabase Postgres with `pgvector`. ORM: none; SQL migrations in `supabase/migrations`. Last changed: 2026-12-28.
 Source requirements: [PRD.md](PRD.md). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). Volume assumptions: A-01, A-02 and A-07 in [DISCOVERY.md](DISCOVERY.md).
 
 ## Entities and relationships
@@ -165,10 +165,10 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Answer evidence | run and evidence | workspace | Agent | No | What an answer cites, also from earlier runs. No rows when the evidence does not cover the question |
 | Evidence | label per investigation; source per run | workspace | Agent | No | A question that finds an unchanged item again uses the row and label it has. Snapshot is copied text, so it survives log expiry. `kind`: log, change, passage, incident. The model cites the label, such as `L3`, and never sees an ID |
 | Finding | position per run | workspace | Agent | No | Component and cause category come from fixed lists. Qualifier: well_supported, plausible, weak |
-| Approval | run | workspace | Agent creates; a person decides | Decision only, once | Status: pending, approved, denied, expired, cancelled. Expiry is applied when the approval is read or decided, and by the hourly job |
-| Ticket | approval | workspace | Agent creates; members edit | Yes | Status: open, in_progress, done. `position` orders each column |
+| Approval | run | workspace | Agent creates; a person decides | Decision only, once | Holds the exact title and body and their SHA-256 hash. Status: pending, approved, denied, expired, cancelled. A person and a time are saved for approved and denied only, and a denial has a reason. `expires_at` is 24 hours after it was made. Expiry is applied when the approval is read or decided, and by the hourly job |
+| Ticket | approval; number per workspace | workspace | `private.create_ticket` creates; members edit | Yes | Title and body are copied from the approval. Status: open, in_progress, done. `position` orders each column, then `id`; a new ticket goes to the end of open. `version` goes up with each edit |
 | Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried |
-| Audit event | — | workspace | All modules | No | Sign-ins, decisions, key changes. Denied tools are recorded as tool calls |
+| Audit event | — | workspace | All modules | No | Sign-ins, decisions, key changes. `subject_id` is what it was about, such as an approval. Denied tools are recorded as tool calls |
 | Guest creation attempt | — | — | Auth | No | Keyed hash of the visitor's address and a time, for the hourly limit |
 | Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces, as `usage_counters.guest_runs`. The per-workspace limits are lifetime counts on the workspace and are deleted with it. A run that failed because of the AI provider is taken off the workspace's count, once, but not off the day's |
 
@@ -186,8 +186,8 @@ Every workspace-owned table carries `workspace_id`, and child foreign keys inclu
 | I-05 | One active run of each kind per investigation (R-05) | Partial unique index on investigation and kind while status is queued, running or waiting_approval | Double-clicked Start; two questions at once | 200 with the active run; 409 for a question | `runs`, `follow-up` |
 | I-06 | One server advances a run (R-07) | Lease taken by conditional update that raises `segment`; each write, checkpoints included, first locks the run and checks segment, status and lease time | A slow server wakes after its lease expired | None; it stops | `resume` |
 | I-07 | Findings and answers cite evidence from their own investigation (R-06, R-08) | Foreign keys include the investigation | Model invents an evidence ID | Finding or answer dropped | `citations`, `follow-up` |
-| I-08 | A proposal is decided once, before it expires, for the text shown (R-09) | Conditional update on status, expiry, hash and the run still waiting | Approve in two tabs | 409 | `approvals` (planned) |
-| I-09 | One ticket per approved approval (R-09) | Unique `approval_id`; creation requires status approved | Ticket step repeats | None; returns the existing ticket | `approvals` (planned) |
+| I-08 | A proposal is decided once, before it expires, for the text shown (R-09) | Conditional update on status, expiry, hash and the run still waiting | Approve in two tabs | 409 | `approvals` |
+| I-09 | One ticket per approved approval (R-09) | Unique `approval_id`; only `private.create_ticket` creates one, with the run locked, and it requires status approved | Ticket step repeats | None; returns the existing ticket | `approvals`, `resume` |
 | I-10 | Guest limits hold under concurrency (R-14) | Conditional counter increments in the same transaction as the new run | Two starts with one run left | 429 | `limits` |
 | I-11 | A ticket move is based on the current version (R-10) | Conditional update on `version` | Two tabs move one card | 409 | `tickets` (planned) |
 | I-12 | A real project has a chosen retention (R-13) | Check: kind is demo, or retention is between 1 and 30 | Project created without a choice | 422 | `projects` (planned) |
@@ -204,9 +204,13 @@ Without the lock, two batches of 2 errors could each count 8 and miss the thresh
 
 Lock order for every change to a project's incidents: workspace (shared), project, incident. `private.lock_project` takes the first two, so batches, status changes and deletions cannot deadlock.
 
-`private.lock_run` starts every write for a run. It locks the workspace (shared) and then the run; whoever adds evidence then locks the investigation. It returns the run, so that the caller can compare the segment before writing.
+`private.lock_run` starts every write for a run. It locks the workspace, the project and the incident (all shared) and then the run; whoever adds evidence then locks the investigation, and whoever decides about a proposal or creates its ticket then locks the approval. So the whole order is workspace, project, incident, run, approval. It returns the run, so that the caller can compare the segment before writing.
 
 Starting a run locks the workspace for update first, then the project and the incident. A question changes no incident, so it locks only the workspace and then the investigation (shared). That puts the starts of one workspace in a row, so the checks for an active run and for runs left cannot be passed twice. The day's counter comes last, because all guests share it. Ending a run that is given back also locks the workspace for update before the run.
+
+Ticket numbers are taken under an advisory lock for the workspace (`ticket_number:<workspace>`), after the approval was locked. Whatever changes the `position` of tickets should take the same lock.
+
+`private.close_abandoned_runs()` is a procedure, so that each run is closed in a transaction of its own. Call it outside a transaction. T-018 schedules it.
 
 Concurrency timeline for I-08:
 
@@ -227,6 +231,7 @@ Concurrency timeline for I-08:
 | Ticket board | workspace | status, position, id | under 100 | (workspace_id, status, position) | assumed |
 | Keyword search | shared or own documents, text match | rank, limit 20 | 20 | GIN on the text index column | assumed |
 | Vector search | shared or own documents | distance, limit 20 | 20 | none, exact scan (ADR-003) | assumed |
+| Approvals | workspace, status | created_at desc, id desc, limit 20 or 100 | under 100 | (workspace_id, created_at desc, id desc); (workspace_id, expires_at) where status = 'pending' for those that have expired | assumed |
 | Cleanup | guest and expired | expires_at | under 100 | (expires_at) where kind = 'guest' | assumed |
 
 ## Retention and deletion
@@ -237,7 +242,8 @@ Concurrency timeline for I-08:
 | Demo logs in the owner workspace | Hard | 7 days | Evidence snapshots remain | None |
 | Real app logs and changes | Hard | Chosen per project, 1–30 days (D-17) | Evidence snapshots remain until the incident or project is deleted | Possible in log text; recognised secrets are masked |
 | Intake batch IDs | Hard | Real projects: 7 days, longer than any client retries. Guests: until the workspace is deleted, because they count towards the failure limit | None | None |
-| Real project | Hard, by the owner | Until deleted | Logs, incidents, investigations, checkpoints | As above |
+| Real project | Hard, by the owner | Until deleted | Logs, incidents, investigations, approvals, tickets, checkpoints | As above |
+| Approvals and tickets | Hard, with their incident | As long as the incident | A deleted approval takes its ticket with it | ID of the person who decided; possible in the text of a reason |
 | Guest creation attempts | Hard | 1 hour; older rows are deleted on each new attempt and by the hourly job from T-018 | None | Keyed hash of a network address |
 | Usage counters | None | Kept; one small row per day | None | None |
 

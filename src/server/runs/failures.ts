@@ -2,7 +2,7 @@ import "server-only";
 import type { AgentError } from "@/server/agent/investigate";
 import type { ChatFailure } from "@/server/ai/chat";
 
-export type FailureCode = `provider_${ChatFailure}` | AgentError["code"] | "internal";
+export type FailureCode = `provider_${ChatFailure}` | AgentError["code"] | "abandoned" | "internal";
 
 /** What people read when a run failed. */
 const FAILURES: Record<FailureCode, string> = {
@@ -16,6 +16,8 @@ const FAILURES: Record<FailureCode, string> = {
   run_not_found: "The incident of this investigation no longer exists.",
   ai_not_allowed: "AI use was turned off for this project.",
   guest_runs_disabled: "Live runs were turned off for guests before this one had ended.",
+  // Set by private.close_if_abandoned(), with the same words.
+  abandoned: "This investigation made no progress for 24 hours, so it was ended. What it had collected is kept.",
   internal: "Something went wrong in OpsPilot. Try again.",
 };
 

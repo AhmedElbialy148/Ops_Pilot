@@ -1,6 +1,6 @@
 # ADR-002 — Save the human decision before the agent acts on it
 
-Status: proposed
+Status: accepted, built in T-012
 Date: 2026-12-27
 Deciders: project owner
 Requirements: R-06, R-09, QA-05

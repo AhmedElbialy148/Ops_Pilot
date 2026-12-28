@@ -12,7 +12,8 @@ export const recordedChat: ChatModel = {
     const evidence = readEvidence(messages);
     const question = readQuestion(messages);
     const offered = (tools ?? []).map((tool) => tool.name);
-    const message = question !== null
+    const message = output && "body" in ((output.properties ?? {}) as object) ? new AIMessage(JSON.stringify(draftTicket(messages)))
+      : question !== null
       ? output ? new AIMessage(JSON.stringify(reply(question, evidence))) : searchFor(question, messages, evidence, offered)
       : output ? new AIMessage(JSON.stringify({ findings: conclude(evidence, output) })) : nextSearch(messages, evidence, offered);
     return { message, usage: null };
@@ -163,6 +164,18 @@ function conclude(evidence: Item[], output: JsonSchema): object[] {
     }];
   }
   return [];
+}
+
+/** As describeFindings() writes them. The first one counts. */
+function draftTicket(messages: BaseMessage[]): object {
+  const [, json] = messages.map((message) => /^The findings, [^\n]*\n<data-\w+>\n(\{.*\})$/m.exec(message.text)).find(Boolean) ?? [];
+  const { title, component, explanation, next_check, supporting } = JSON.parse(json!) as {
+    title: string; component: string; explanation: string; next_check: string; supporting: string[];
+  };
+  return {
+    title: `Fix ${component}: ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
+    body: `${title}. ${explanation} [${supporting.slice(0, 2).join(", ")}]\n\nDo first: ${next_check}`,
+  };
 }
 
 function allowedComponents(output: JsonSchema): string[] {

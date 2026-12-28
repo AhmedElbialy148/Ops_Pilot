@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { aiSettings, dailyRuns } from "../../scripts/dev.mjs";
 import { removeCreatedGuests } from "../access/helpers";
-import { as, borrowDailyCount, guest, readRun, received, started } from "./helpers";
+import { as, borrowDailyCount, decided, guest, readRun, received, started } from "./helpers";
 
 vi.mock("next/headers", async () => (await import("./helpers")).headersMock());
 vi.mock("next/server", async (original) => (await import("./helpers")).serverMock(original as () => Promise<object>));
@@ -22,6 +22,8 @@ it("a guest's run completes with the settings of dev:local on a clean checkout, 
     const me = await guest();
     const run = await started(me);
     expect(run.runsLeft).toBe(2);
+    expect((await received(await as(me).events(run.id))).at(-1)!.data).toEqual({ status: "waiting_approval" });
+    await decided(me, run.id);
     expect((await received(await as(me).events(run.id))).at(-1)!.data).toEqual({ status: "completed" });
     expect((await readRun(me, run.id)).findings).toHaveLength(1);
   } finally {

@@ -1,6 +1,5 @@
 import "server-only";
 import type { PoolClient } from "pg";
-import { threadId } from "@/server/agent/investigate";
 import type { Write } from "@/server/agent/store";
 import type { ToolName } from "@/server/agent/tools";
 import { pool, transaction } from "@/server/db/privileged";
@@ -27,28 +26,44 @@ export type Lease = RunRef & {
   renew(): Promise<boolean>;
   /** Lets the next segment start, at once or after a pause. */
   release(pauseMs?: number): Promise<void>;
+  /** Pauses the run until a person decides about its proposal. Its saved state stays. */
+  wait(): Promise<void>;
   complete(): Promise<void>;
   fail(code: FailureCode): Promise<void>;
 };
 
-/** Adds the event in the same transaction as the change, so that no stream can miss it. */
-export async function addStatusEvent(db: Db, runId: string, status: string, failure: string | null = null) {
-  const data = { status, ...(failure && { failure: describeFailure(failure) }) };
-  await db.query("select private.add_run_event($1, $2, 'run_status', $3)", [runId, `run_status:${status}`, JSON.stringify(data)]);
+/**
+ * Adds the event in the same transaction as the change, so that no stream can miss it. An event is stored once for each
+ * status, unless `again` says why the run has it a second time.
+ */
+export async function addStatusEvent(db: Db, runId: string, status: string, again?: string) {
+  await db.query("select private.add_run_event($1, $2, 'run_status', $3)",
+    [runId, ["run_status", status, ...(again ? [again] : [])].join(":"), JSON.stringify({ status })]);
 }
 
-/** Ends the run for good. The caller has locked it. */
-export async function endRun(
-  db: Db, { workspaceId, runId }: RunRef, status: "completed" | "failed" | "cancelled", failure: FailureCode | null = null,
-) {
-  await db.query(
-    `update public.runs set status = $3, failure = $4, lease_until = null,
-       progress_at = clock_timestamp(), finished_at = clock_timestamp()
-     where workspace_id = $1 and id = $2`,
-    [workspaceId, runId, status, failure],
-  );
-  await addStatusEvent(db, runId, status, failure);
-  await db.query("select private.delete_checkpoints($1)", [threadId(workspaceId, runId)]);
+/** Ends the run for good, and closes a proposal that still waits. The caller has locked the run. */
+export async function endRun(db: Db, { runId }: RunRef, status: "completed" | "failed" | "cancelled", failure: FailureCode | null = null) {
+  await db.query("select private.end_run($1, $2, $3)", [runId, status, failure && JSON.stringify(describeFailure(failure))]);
+}
+
+/** Whether a person approved this run's proposal. From then on, nothing but its ticket may be the end of the run. */
+export const isApproved = async (db: Db, run: RunRef) => (await decisionOf(db, run)) === "approved";
+
+async function decisionOf(db: Db, { workspaceId, runId }: RunRef): Promise<"approved" | "denied" | null> {
+  const { rows: [row] } = await db.query(
+    "select status from public.approvals where workspace_id = $1 and run_id = $2 and status in ('approved', 'denied')", [workspaceId, runId]);
+  return row?.status ?? null;
+}
+
+/**
+ * Ends a run that cannot go on. After a decision there is nothing left that may fail, such as for a missing AI key: the
+ * run is completed, with its ticket if that was approved. False then. The caller has locked the run.
+ */
+async function giveUp(db: Db, run: RunRef, code: FailureCode): Promise<boolean> {
+  const decision = await decisionOf(db, run);
+  if (decision === "approved") await db.query("select private.create_ticket($1)", [run.runId]);
+  await (decision ? endRun(db, run, "completed") : endRun(db, run, "failed", code));
+  return !decision;
 }
 
 /**
@@ -65,7 +80,7 @@ export async function takeLease({ workspaceId, runId }: RunRef, leaseMs = LEASE_
     );
     if (!run?.free) return null;
     if (run.segment >= MAX_SEGMENTS) {
-      await endRun(db, { workspaceId, runId }, "failed", "internal");
+      await giveUp(db, { workspaceId, runId }, "internal");
       return null;
     }
     await db.query(
@@ -108,6 +123,14 @@ export async function takeLease({ workspaceId, runId }: RunRef, leaseMs = LEASE_
       }).catch(orLost),
     renew: async () => (await until(leaseMs)).rowCount === 1,
     release: async (pauseMs = 0) => void (await until(pauseMs)),
+    wait: () =>
+      transaction(async (db) => {
+        await held(db);
+        await db.query(
+          "update public.runs set status = 'waiting_approval', lease_until = null, progress_at = clock_timestamp() where workspace_id = $1 and id = $2",
+          [workspaceId, runId]);
+        await addStatusEvent(db, runId, "waiting_approval");
+      }).catch(orLost),
     complete: () =>
       transaction(async (db) => {
         await held(db);
@@ -118,9 +141,9 @@ export async function takeLease({ workspaceId, runId }: RunRef, leaseMs = LEASE_
         // Before the run is locked: starting a run also locks the workspace first.
         if (isGivenBack(code)) await db.query("select 1 from public.workspaces where id = $1 for no key update", [workspaceId]);
         await held(db);
-        await endRun(db, { workspaceId, runId }, "failed", code);
+        const failed = await giveUp(db, { workspaceId, runId }, code);
         // Once, because a run ends once. The count of the day stays, which bounds the calls to a failing provider.
-        if (isGivenBack(code)) {
+        if (failed && isGivenBack(code)) {
           await db.query(
             "update public.workspaces set runs_used = runs_used - 1 where id = $1 and kind = 'guest' and runs_used > 0", [workspaceId]);
         }

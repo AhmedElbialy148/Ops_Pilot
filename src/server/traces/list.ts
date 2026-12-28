@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { expireProposals } from "@/server/approvals/expiry";
 import { pool } from "@/server/db/privileged";
 import { parse } from "@/server/http/validate";
 import { maskText } from "@/server/intake/mask";
@@ -17,9 +18,10 @@ type Position = { createdAt: string; id: string };
 /** Microseconds, as Postgres stores them. Milliseconds would skip or repeat runs that were added together. */
 const position = z.tuple([z.iso.datetime({ precision: 6 }).startsWith("2"), z.guid()]);
 
-const encodeCursor = ({ createdAt, id }: Position) => Buffer.from(JSON.stringify([createdAt, id])).toString("base64url");
+export const encodeCursor = ({ createdAt, id }: Position) => Buffer.from(JSON.stringify([createdAt, id])).toString("base64url");
 
-const cursor = z.string().max(200).transform((value, context): Position => {
+/** For every list that is ordered by `created_at` and `id`. */
+export const cursor = z.string().max(200).transform((value, context): Position => {
   try {
     const [createdAt, id] = position.parse(JSON.parse(Buffer.from(value, "base64url").toString()));
     return { createdAt, id };
@@ -29,10 +31,12 @@ const cursor = z.string().max(200).transform((value, context): Position => {
   }
 });
 
+export const pageLimit = z.string().regex(/^\d{1,3}$/, "Use a whole number.").transform(Number)
+  .pipe(z.number().min(1).max(MAX_LIMIT)).default(DEFAULT_LIMIT);
+
 const querySchema = z.strictObject({
   status: z.enum(STATUSES).optional(),
-  limit: z.string().regex(/^\d{1,3}$/, "Use a whole number.").transform(Number)
-    .pipe(z.number().min(1).max(MAX_LIMIT)).default(DEFAULT_LIMIT),
+  limit: pageLimit,
   cursor: cursor.optional(),
 });
 
@@ -79,6 +83,7 @@ export const toItem = (row: Row): RunItem => ({
 /** Newest first. `input` holds the raw query parameters: status, limit and cursor. */
 export async function listRuns(workspaceId: string, input: unknown): Promise<RunList> {
   const { status, limit, cursor: after } = parse(querySchema, input);
+  await expireProposals(workspaceId);
   const values: unknown[] = [workspaceId];
   const where = ["r.workspace_id = $1"];
   const param = (value: unknown) => `$${values.push(value)}`;

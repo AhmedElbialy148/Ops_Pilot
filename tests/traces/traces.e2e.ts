@@ -46,14 +46,19 @@ async function workspaceOf(page: Page, db: pg.Pool): Promise<string> {
   return (await db.query("select workspace_id from public.memberships where user_id = $1", [user.id])).rows[0].workspace_id;
 }
 
-/** Breaks a part of the shop and investigates it to the end, with recorded AI replies. */
+/** Breaks a part of the shop and investigates it to the end, with recorded AI replies. The ticket is approved. */
 async function investigate(page: Page, key: string, data?: object): Promise<{ id: string; incidentId: string }> {
   const headers = { origin: new URL(page.url()).origin };
   const { incident } = await (await page.request.post(`/api/demo-shop/scenarios/${key}`, { headers })).json();
   const reply = await page.request.post(`/api/incidents/${incident.id}/runs`, { headers, data });
   expect(reply.status()).toBe(202);
   const run = await reply.json();
-  await expect.poll(async () => (await (await page.request.get(`/api/runs/${run.id}`)).json()).status, { timeout: 60_000 }).toBe("completed");
+  const read = async () => (await page.request.get(`/api/runs/${run.id}`)).json();
+  await expect.poll(async () => (await read()).status, { timeout: 60_000 }).toBe("waiting_approval");
+  const { proposal } = await read();
+  const decision = await page.request.post(`/api/approvals/${proposal.id}/decision`, { headers, data: { decision: "approve", payloadHash: proposal.payloadHash } });
+  expect(decision.status()).toBe(200);
+  await expect.poll(async () => (await read()).status, { timeout: 60_000 }).toBe("completed");
   return run;
 }
 
@@ -97,7 +102,7 @@ test("a run whose log search failed once shows both attempts in order, and missi
   await expect(searches.nth(1)).toContainText(/attempt 2.*Input: \{\}.*Succeeded \(\d+ ms\): \d+ logs/);
   const texts = await lines(page).allInnerTexts();
   const place = (text: RegExp) => texts.findIndex((line) => text.test(line));
-  const order = [/Started/, /Choose what to search/, /attempt 1[^]*Failed/, /attempt 2/, /list_changes/, /search_runbooks/, /Analyse/, /FINDING/, /Completed/].map(place);
+  const order = [/Started/, /Choose what to search/, /attempt 1[^]*Failed/, /attempt 2/, /list_changes/, /search_runbooks/, /Analyse/, /FINDING/, /PROPOSAL/, /DECISION[^]*Approved by a guest/, /Continued/, /TICKET[^]*Ticket #1 was created/, /Completed/].map(place);
   expect(order).toEqual(order.toSorted((a, b) => a - b));
   expect(order[0]).toBe(0);
   expect(order.at(-1)).toBe(texts.length - 1);

@@ -302,7 +302,7 @@ describe("live runs that are turned off", () => {
     expect(await readRun(me, question.id)).toMatchObject({ ...failed, answer: null });
     expect(calls()).toBe(0);
     await advanceRun({ workspaceId: boss.workspaceId, runId: run.id });
-    expect(await stored(run.id)).toMatchObject({ status: "completed" });
+    expect(await stored(run.id)).toMatchObject({ status: "waiting_approval" });
     expect(calls()).toBeGreaterThan(0);
   });
 });

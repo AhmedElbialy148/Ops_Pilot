@@ -7,14 +7,17 @@ const STAGES = [
   { name: "Collect evidence", steps: ["collect", "use_tools"] },
   { name: "Analyse", steps: ["analyse"] },
   { name: "Check citations", steps: ["validate_citations"] },
+  { name: "Approval", steps: ["propose_ticket", "create_ticket", "record_denial"] },
   { name: "Finish", steps: ["finish"] },
 ] as const;
 const ANSWER_STAGE = { name: "Answer", steps: ["answer"] } as const;
 
 const stagesOf = (kind: RunSummary["kind"]) =>
-  kind === "initial" ? STAGES : STAGES.map((stage) => (stage.name === "Analyse" ? ANSWER_STAGE : stage));
+  kind === "initial" ? STAGES
+    : STAGES.filter(({ name }) => name !== "Approval").map((stage) => (stage.name === "Analyse" ? ANSWER_STAGE : stage));
 
-export type StageState = "waiting" | "running" | "done" | "stopped";
+/** "decision": a person has to decide. "skipped": the run went on or ended without it. */
+export type StageState = "waiting" | "running" | "decision" | "done" | "skipped" | "stopped";
 export type Activity = {
   /** The number of the event that began it. */
   seq: number;
@@ -28,6 +31,10 @@ export type Progress = {
   stages: { name: string; state: StageState }[];
   /** Index of the stage that is running, or was last. Null before the first step. */
   current: number | null;
+  /** Whether the run went on after a person decided. */
+  resumed: boolean;
+  /** The number of the ticket, once it was created. */
+  ticket: number | null;
   activity: Activity[];
   notices: { code: string; message: string }[];
 };
@@ -37,12 +44,26 @@ export function readProgress(events: RunEvent[], kind: RunSummary["kind"] = "ini
   const all = stagesOf(kind);
   let status: RunStatus | null = null;
   let current: number | null = null;
+  let proposed = false;
+  let resumed = false;
+  let ticket: number | null = null;
   const activity: Activity[] = [];
   const notices: Progress["notices"] = [];
   const text = (value: unknown) => (typeof value === "string" ? value : "");
 
   for (const { seq, type, data } of events) {
-    if (type === "run_status") status = data.status as RunStatus;
+    if (type === "run_status") {
+      resumed ||= status === "waiting_approval" && data.status === "running";
+      status = data.status as RunStatus;
+    }
+    if (type === "approval_requested") {
+      proposed = true;
+      activity.push({ seq, text: `Proposed a ticket: ${text(data.title)}`, state: "ok" });
+    }
+    if (type === "ticket_created") {
+      ticket = Number(data.number);
+      activity.push({ seq, text: `Created ticket #${ticket}`, state: "ok" });
+    }
     if (type === "warning") notices.push({ code: text(data.code), message: text(data.message) });
     if (type === "step_started") {
       const stage = all.findIndex(({ steps }) => (steps as readonly string[]).includes(text(data.step)));
@@ -70,16 +91,23 @@ export function readProgress(events: RunEvent[], kind: RunSummary["kind"] = "ini
   }
 
   const over = status !== null && status !== "queued" && status !== "running";
+  // The proposal was not answered in time: the run was completed without the steps that follow a decision.
+  const unanswered = status === "completed" && proposed && !resumed;
   const stages = all.map(({ name }, index) => {
+    const passed = status === "completed" || (current !== null && index < current);
     const state: StageState =
-      status === "completed" || status === "waiting_approval" || (current !== null && index < current) ? "done"
+      name === "Approval" && passed && !proposed ? "skipped"
+      : unanswered && name === "Approval" ? "stopped"
+      : unanswered && name === "Finish" ? "skipped"
+      : passed ? "done"
       : index !== current ? "waiting"
+      : status === "waiting_approval" ? "decision"
       : over ? "stopped"
       : "running";
     return { name, state };
   });
   if (over) for (const one of activity) if (one.state === "running") one.state = "stopped";
-  return { status, stages, current, activity, notices };
+  return { status, stages, current, resumed, ticket, activity, notices };
 }
 
 /** Both lists hold stored events, so the same number is the same event. */

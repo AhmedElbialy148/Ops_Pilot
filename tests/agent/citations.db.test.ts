@@ -65,7 +65,8 @@ it("saves a finding that was corrected", async () => {
   const log = (request: ChatRequest) => conclude(finding({ supporting: [labelOf(request, "waiting=37")] }));
   const { model, requests } = scripted(everything, done, cite("L99"), log);
   const { notices } = await start(run, model);
-  expect(requests).toHaveLength(4);
+  // The fifth is for the ticket.
+  expect(requests).toHaveLength(5);
   expect(notices).toEqual([]);
   expect((await savedFor(run)).findings).toHaveLength(1);
 });

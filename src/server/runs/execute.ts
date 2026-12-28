@@ -22,7 +22,7 @@ export type SegmentOptions = Pick<InvestigateOptions, "model" | "tools" | "timin
 };
 
 /**
- * Advances the run until it ends or the time is up. Does nothing when another server is at it, so anyone may call it at
+ * Advances the run until it ends, needs a person's decision or the time is up. Does nothing when another server is at it, so anyone may call it at
  * any time. Never fails: whatever happens is in the run's record or in the log.
  */
 export async function advanceRun(
@@ -54,7 +54,7 @@ export async function advanceRun(
     } finally {
       stopRenewing();
     }
-    await (status === "finished" ? lease.complete() : lease.release());
+    await (status === "finished" ? lease.complete() : status === "waiting" ? lease.wait() : lease.release());
   } catch (error) {
     // Without the lease there is nothing to do. With any other failure, the lease runs out by itself.
     if (!(error instanceof LeaseLost)) logFailure(run, error);

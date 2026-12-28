@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { pool } from "@/server/db/privileged";
 import { breakShop } from "@/server/demo-shop/shop";
+import type { Decided } from "@/server/approvals/decide";
 import type { AskedQuestion } from "@/server/runs/ask";
 import { advanceRun } from "@/server/runs/execute";
 import type { Run } from "@/server/runs/run";
@@ -67,6 +68,11 @@ export function as({ browser }: Pick<Guest, "browser">) {
         .POST(request("/api/investigations/x/questions", "POST", headers, JSON.stringify({ question })), params(investigationId))),
     read: (runId: string) =>
       act(async () => (await import("@/app/api/runs/[id]/route")).GET(request(`/api/runs/x`, "GET"), params(runId))),
+    approvals: (query = "") =>
+      act(async () => (await import("@/app/api/approvals/route")).GET(request(`/api/approvals${query}`, "GET"))),
+    decide: (approvalId: string, body: unknown, headers?: Record<string, string>) =>
+      act(async () => (await import("@/app/api/approvals/[id]/decision/route"))
+        .POST(request("/api/approvals/x/decision", "POST", headers, typeof body === "string" ? body : JSON.stringify(body)), params(approvalId))),
     cancel: (runId: string, headers?: Record<string, string>) =>
       act(async () => (await import("@/app/api/runs/[id]/cancel/route")).POST(request(`/api/runs/x/cancel`, "POST", headers), params(runId))),
     events: (runId: string, lastEventId?: string, signal?: AbortSignal) =>
@@ -82,9 +88,37 @@ export async function started(member: Guest, key?: string, body?: BodyInit): Pro
   return reply.json();
 }
 
-/** An incident with a finished investigation by the recorded model. */
-export async function investigated(member: Guest, key?: string): Promise<StartedRun> {
+/** The proposal of a run, as it is saved now. */
+export const proposalOf = async (runId: string) =>
+  (await pool().query("select * from public.approvals where run_id = $1", [runId])).rows[0];
+export const ticketsOf = async ({ workspaceId }: Pick<Guest, "workspaceId">) =>
+  (await pool().query("select * from public.tickets where workspace_id = $1 order by number", [workspaceId])).rows;
+
+/** What the browser sends to decide about the text it shows. */
+export const answerTo = ({ payload_hash }: { payload_hash: string }, decision: "approve" | "deny" = "approve") =>
+  ({ decision, payloadHash: payload_hash, ...(decision === "deny" && { reason: "Not now." }) });
+
+/** Decides about the proposal of a run that waits. The run goes on when something advances it. */
+export async function decided(member: Guest, runId: string, decision?: "approve" | "deny"): Promise<Decided> {
+  const proposal = await proposalOf(runId);
+  const reply = await as(member).decide(proposal.id, answerTo(proposal, decision));
+  if (reply.status !== 200) throw new Error(`Not decided: ${reply.status} ${await reply.text()}`);
+  return reply.json();
+}
+
+/** An investigation by the recorded model that waits for a decision. */
+export async function proposed(member: Guest, key?: string): Promise<StartedRun> {
   const run = await started(member, key);
+  await advanceRun({ workspaceId: member.workspaceId, runId: run.id });
+  const { status } = await stored(run.id);
+  if (status !== "waiting_approval") throw new Error(`Not waiting: ${status}`);
+  return run;
+}
+
+/** An incident with a finished investigation by the recorded model. Its ticket was approved. */
+export async function investigated(member: Guest, key?: string): Promise<StartedRun> {
+  const run = await proposed(member, key);
+  await decided(member, run.id);
   await advanceRun({ workspaceId: member.workspaceId, runId: run.id });
   return run;
 }
@@ -137,12 +171,14 @@ export const savedStates = async (runId: string): Promise<number> =>
           + (select count(*) from langgraph.checkpoint_writes where thread_id like $1) as n`, [`%/run:${runId}`])).rows[0].n * 1;
 
 /** Kills the server just before the given request to the database, counted from 1. */
-export type Kill = { before: "save a step" | "save the state" | "save a tool call" | "end the run"; nth: number };
+export type Kill = { before: "save a step" | "save the state" | "save a tool call" | "save the proposal" | "pause" | "create the ticket" | "end the run" | "go on"; nth: number };
+/** What decide() is called with. */
+export type Decision = { viewer: { workspaceId: string; userId: string }; id: string; input: unknown };
 
-/** Advances the run in a server process of its own. Resolves with "killed", or with what the process printed. */
-export function inOwnProcess(run: { workspaceId: string; runId: string }, kill?: Kill): Promise<string> {
+/** Advances the run in a server process of its own, after saving `decision` if there is one. Resolves with "killed", or with what the process printed. */
+export function inOwnProcess(run: { workspaceId: string; runId: string }, kill?: Kill, decision?: Decision): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [fileURLToPath(new URL("./server.mjs", import.meta.url)), JSON.stringify({ run, kill })], {
+    const child = spawn(process.execPath, [fileURLToPath(new URL("./server.mjs", import.meta.url)), JSON.stringify({ run, kill, decision })], {
       env: process.env, stdio: ["ignore", "pipe", "pipe"],
     });
     let printed = "";

@@ -78,6 +78,9 @@ async function main() {
        select workspace_id, id, 'initial' from investigation returning id`, [workspaceId, incidentId]);
     await advanceRun({ workspaceId, runId: run.id });
 
+    const { rows: [{ status }] } = await pool().query("select status from public.runs where workspace_id = $1 and id = $2", [workspaceId, run.id]);
+    // The example has no proposal. Recording one needs a decision first, which this script does not make.
+    if (status === "waiting_approval") throw new Error("the run waits for an approval, so it is not finished");
     const sample = await copy(pool(), workspaceId, incidentId, run.id);
     if (sample.run.failure) throw new Error(`the investigation failed: ${sample.run.failure}`);
     if (AI_MODE !== "live") {
