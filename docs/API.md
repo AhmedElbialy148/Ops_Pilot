@@ -82,6 +82,21 @@ Uploads up to 4 MB pass through the API, because Vercel's default request limit 
 
 In get-run, the notice code `recorded_example` marks the recorded investigation that every new guest workspace starts with.
 
+## Operation: report
+
+**Purpose:** one Markdown file that explains an incident to someone who never opened OpsPilot (R-12).
+**Authorization:** any member, for incidents in their workspace. Another workspace's ID, an unknown ID and an invalid ID get the same 404.
+**Response:** `text/markdown; charset=utf-8` as a download named `opspilot-incident-<number>.md`, with `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`. Below 500 KB; what is left out is named or counted.
+**Content:** key facts, summary, likely causes, a copy of the cited evidence, what remains uncertain, the decision and ticket, questions and answers, timeline, and the export time. It is about the latest investigation that saved findings, as on the incident's page. All of it is from one moment. Two exports of the same data differ only in the export time.
+**Text from outside:** quoted in code blocks or escaped, so it adds no headings, links, images or HTML. Secrets are masked once more.
+**Effects:** a proposal that was not answered within 24 hours becomes `expired` first, as when it is read. Otherwise none: no AI call, and no run is used.
+
+| Case | Status | Code | Example `detail` |
+|---|---|---|---|
+| Not signed in | 401 | `unauthenticated` | Start the demo or sign in. |
+| Another workspace's incident | 404 | `not_found` | Incident not found. |
+| No findings saved | 409 | `report_not_ready` | There is no report yet. You can export one once an investigation has saved its findings. |
+
 ## Operation: break-shop
 
 Replies 202 with `opened` (whether this call opened the incident), `incident` (`id`, `number`, `service`, `severity`, `rule`, or null when there are not enough errors yet) and `activity`, the latest error lines.

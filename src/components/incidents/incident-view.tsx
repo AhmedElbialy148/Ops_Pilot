@@ -8,7 +8,9 @@ import { Panel } from "@/components/ui/panel";
 import type { Incident, IncidentLink } from "@/server/incidents/incident";
 import type { StatusConflict } from "@/server/incidents/status";
 import type { Status } from "@/server/incidents/vocabulary";
+import type { ReportState } from "@/server/reports/data";
 import { SeverityBadge, StatusBadge, Time } from "./badges";
+import { ExportReport } from "./export-report";
 import styles from "./incidents.module.css";
 import { describeEvent, STATUS } from "./words";
 
@@ -24,10 +26,10 @@ type Result = {
   retry?: Status;
 };
 
-type Props = { initial: Incident; investigation: ReactNode; changes: ReactNode; logs: ReactNode };
+type Props = { initial: Incident; report: ReportState; investigation: ReactNode; changes: ReactNode; logs: ReactNode };
 
 /** The page of one incident. A status change here updates the status and timeline at once, and the rest a moment later. */
-export function IncidentView({ initial, investigation, changes, logs }: Props) {
+export function IncidentView({ initial, report, investigation, changes, logs }: Props) {
   const router = useRouter();
   // A form action, so a click made before the page is interactive is not lost.
   const [result, change, pending] = useActionState(changeStatus.bind(null, initial.id), {});
@@ -68,6 +70,7 @@ export function IncidentView({ initial, investigation, changes, logs }: Props) {
           <SeverityBadge severity={incident.severity} />
           <span className={`${styles.muted} ${styles.outside}`}>{incident.service}</span>
         </p>
+        <ExportReport incidentId={incident.id} report={report} />
       </header>
 
       <div className={styles.columns}>

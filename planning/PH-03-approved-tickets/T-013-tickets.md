@@ -1,17 +1,17 @@
 ---
 id: T-013
 title: Members manage tickets as a table or a board
-status: pending
+status: assigned
 kind: feature
 requirements: ["R-10"]
 depends_on: ["T-012"]
 reads: ["docs/API.md","src/components/ui"]
-writes: ["supabase/migrations","src/server/tickets","src/app/api/tickets","src/app/(console)/tickets","src/components/tickets","tests/tickets","package.json","package-lock.json","src/components/shell/nav.ts"]
-resources: ["db-migrations","lockfile"]
-owner: null
-attempt: 0
+writes: ["src/server/tickets","src/app/api/tickets","src/app/(console)/tickets","src/components/tickets","tests/tickets","package.json","package-lock.json","src/components/shell/nav.ts","src/components/approvals","src/components/traces/trace-view.tsx","tests/approvals","tests/traces","tests/access/isolation.db.test.ts"]
+resources: ["lockfile"]
+owner: impl-T-013-a1
+attempt: 1
 budget: 3
-base: null
+base: 1969bca
 ---
 # T-013 — Members manage tickets as a table or a board
 
@@ -41,3 +41,5 @@ flowchart TD
 Revert the commit. Ticket rows remain readable by the previous version.
 
 ## Evidence
+- Note: 2026-12-28 claimed by impl-T-013-a1 at @1969bca (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-28 T-013 and T-014 in parallel on the test stack opspilot-t012, no resets
