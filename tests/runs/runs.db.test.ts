@@ -242,7 +242,9 @@ describe.concurrent("the event stream", () => {
     const { runId } = await heldRun(me);
     await addEvents(runId, 1, 2);
     const signal = new AbortController().signal;
-    const advance = vi.fn();
+    // Not vi.fn: Vitest empties its count whenever another test starts, and these run at the same time.
+    let advanced = 0;
+    const advance = async () => void advanced++;
     const short = await runEvents(me, runId, null, { signal, advance, streamMs: 500 });
     expect(await received(short)).toHaveLength(2);
 
@@ -251,7 +253,7 @@ describe.concurrent("the event stream", () => {
     await pool().query("update public.workspaces set expires_at = now() where id = $1", [me.workspaceId]);
     await addEvents(runId, 3, 3);
     expect(await reading).toHaveLength(2);
-    expect(advance).not.toHaveBeenCalled();
+    expect(advanced).toBe(0);
     expect((await as(me).events(runId)).status).toBe(401);
   });
 

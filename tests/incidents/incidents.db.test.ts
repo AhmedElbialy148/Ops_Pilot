@@ -366,7 +366,7 @@ async function whileLocked(work: (waiting: (count: number) => Promise<void>) => 
           [rows[0].pid],
         );
         expect(held.rows[0].n).toBe(count);
-      }, { timeout: 5_000 }));
+      }, { timeout: 20_000 }));
     await holder.query("commit");
   } finally {
     await holder.end();

@@ -88,6 +88,7 @@ In get-run, the notice code `recorded_example` marks the recorded investigation 
 **Authorization:** any member, for incidents in their workspace. Another workspace's ID, an unknown ID and an invalid ID get the same 404.
 **Response:** `text/markdown; charset=utf-8` as a download named `opspilot-incident-<number>.md`, with `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`. Below 500 KB; what is left out is named or counted.
 **Content:** key facts, summary, likely causes, a copy of the cited evidence, what remains uncertain, the decision and ticket, questions and answers, timeline, and the export time. It is about the latest investigation that saved findings, as on the incident's page. All of it is from one moment. Two exports of the same data differ only in the export time.
+**Decision:** a ticket is given with the title that was approved. If its title or description was edited since, the report says so and adds the current title. Of earlier proposals, every approved one is included or at least named, with the latest five others; the rest are counted.
 **Text from outside:** quoted in code blocks or escaped, so it adds no headings, links, images or HTML. Secrets are masked once more.
 **Effects:** a proposal that was not answered within 24 hours becomes `expired` first, as when it is read. Otherwise none: no AI call, and no run is used.
 
@@ -256,7 +257,7 @@ A proposal that nobody answered within 24 hours becomes `expired` when it is rea
 **Input rules:** `decision`: `approve` or `deny`. `reason`: 3–500 characters after trimming, required when denying and allowed when approving. Secrets in it are masked. `payloadHash`: required; the hash of the proposal that was shown.
 **Response allowlist:** `id`, `status`, `decidedAt`, `reason`.
 **Effects:** decision and audit entry are saved before the reply. The ticket follows shortly after and is announced by `ticket_created`. Deciding uses no run and no AI call.
-**Idempotency / concurrency:** the first valid decision stands. Every 409 carries the proposal as it is now in `current`, with the fields of list-approvals, so sending a decision again after a lost reply is safe.
+**Idempotency / concurrency:** the first valid decision stands. Every 409 carries the proposal as it is now in `current`, with the fields of list-approvals, so sending a decision again after a lost reply is safe. A proposal is listed a moment before its run pauses, and until then a decision gets `state_conflict`. That refusal also continues the run if its server has stopped, so the same decision succeeds soon after.
 
 ```http
 POST /api/approvals/c2b7b1de-6d1c-4b8e-a5b0-93c1c3d8f7aa/decision HTTP/1.1
@@ -279,7 +280,8 @@ HTTP/1.1 200 OK
 | Another workspace's approval | 404 | `not_found` | Approval not found. |
 | Denied without a reason | 422 | `validation` | Give a reason for denying. |
 | Decided earlier | 409 | `already_decided` | Already approved. |
-| The run was cancelled, or has not paused yet | 409 | `state_conflict` | This investigation was cancelled. |
+| The run was cancelled | 409 | `state_conflict` | This investigation was cancelled. |
+| The run has not paused yet | 409 | `state_conflict` | The investigation is not ready for a decision yet. Try again in a moment. |
 | Older than 24 hours | 409 | `approval_expired` | This request has expired. |
 | Different proposal text | 409 | `payload_changed` | The proposal changed. Review it again. |
 
@@ -292,6 +294,8 @@ HTTP/1.1 200 OK
 ## Operation: update-ticket
 
 At least one change is required. The title is trimmed; an empty title or text gets 422. A new status without `beforeId` means the end of that column, and a `beforeId` that is not in the target column gets 422. The reply, and `current` in a 409, also have `beforeId`: the ticket that now follows it, or null. A change that changes nothing keeps the version, and so do other tickets that only shift. Each status change is written to the audit events. After 100 status changes of one ticket, a further one gets 429 without `Retry-After`; the text can still be edited.
+
+**Limits:** a ticket can be changed 300 times in a demo and 10,000 times by the owner, counting every change of its text, status or place. After that, each change gets 429 without `Retry-After`. All tickets of a demo together can be changed 100 times, plus 20 times for each minute since the first ticket was created; beyond that, a change gets 429 with `Retry-After`. A refused change changes nothing.
 
 
 **Purpose:** edit or move a ticket (R-10).
@@ -322,6 +326,8 @@ HTTP/1.1 200 OK
 | Another workspace's ticket | 404 | `not_found` | Ticket not found. |
 | Outdated `version` | 409 | `state_conflict` | This ticket changed. The latest copy is included. |
 | Unknown status | 422 | `validation` | Status must be open, in_progress or done. |
+| Changed too many times | 429 | `rate_limited` | This ticket has been changed 300 times, the most that the demo allows. It cannot be changed any more. |
+| Changed too fast in a demo | 429 | `rate_limited` | Tickets were changed too often. Try again in 12 seconds. |
 
 ## Operation: ingest-logs
 

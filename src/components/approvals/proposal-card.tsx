@@ -34,10 +34,12 @@ type Props = {
   onOver: () => Promise<unknown>;
   /** Where the proposal is not shown on its incident's page. */
   withIncident?: boolean;
+  /** The run has not paused for the decision yet. */
+  preparing?: boolean;
 };
 
 /** A proposed ticket with its exact text, and the decision about it. An AI wrote the text: it is only ever shown as text. */
-export function ProposalCard({ approval: given, ticket, connection, ended = false, onDecided, onOver, withIncident }: Props) {
+export function ProposalCard({ approval: given, ticket, connection, ended = false, onDecided, onOver, withIncident, preparing }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const [reason, setReason] = useState("");
@@ -89,7 +91,7 @@ export function ProposalCard({ approval: given, ticket, connection, ended = fals
       {decision && <DecisionLine status={status} decision={decision} />}
       {/* Both always present, so that screen readers announce what appears in them. */}
       <div role="status" className={styles.news}>
-        <p>{pending ? "Saving your decision…" : <Outcome status={status} ticket={approval.ticket ?? (number === null ? null : { number })} />}</p>
+        <p>{pending ? "Saving your decision…" : open && preparing ? "Getting ready for your decision…" : <Outcome status={status} ticket={approval.ticket ?? (number === null ? null : { number })} />}</p>
         {connection && number === null && <p className={styles.warning}>{connection}</p>}
       </div>
       <div role="alert" id={`problem-${id}`} className={styles.error}>

@@ -39,6 +39,7 @@ flowchart TD
 - [ ] AC-06 R-14 The guest's header shows runs left and time left. Starting a run lowers the count without a reload. Check: `npm run test:e2e -- guest-limits` (planned)
 - [ ] AC-07 R-07 R-09 The scheduled job runs on an owner workspace with four runs. The approved one, stalled for over an hour, gets its ticket. The plain one, stalled for over 24 hours, is marked failed with its evidence kept. A proposal made 23 hours ago in a run that started 30 hours ago is untouched, and one made 25 hours ago is expired. Check: `npm run test:db -- cleanup` (planned)
 - [ ] AC-08 R-14 Guest creation attempts older than an hour are deleted by the job even when no new guest arrives. Anonymous users with no workspace, older than an hour, are deleted too. Check: `npm run test:db -- cleanup` (planned)
+- [ ] AC-09 R-09 Before the job is scheduled, the closing function completes a run whose proposal was denied and that stalled for an hour, without a ticket. It is not marked failed, and no new try is offered. Check: `npm run test:db -- closing` (planned)
 
 ## Recovery
 Disable the scheduled job. Data already deleted cannot be restored, so AC-02 must pass before the job is enabled in production.

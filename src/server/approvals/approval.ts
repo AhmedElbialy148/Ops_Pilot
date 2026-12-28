@@ -75,6 +75,17 @@ export async function findApproval({ workspaceId, userId }: Viewer, id: string, 
   return row ? toApproval(row.approval, userId) : null;
 }
 
+/**
+ * The waiting proposals whose run has not paused yet, by ID. That lasts a moment, or, when its server stopped in between,
+ * until someone follows the run. Read it after the list, so that none of its items is missed.
+ */
+export async function notPaused(workspaceId: string): Promise<Set<string>> {
+  const { rows } = await pool().query(
+    `select a.id from public.approvals a join public.runs r on r.id = a.run_id and r.workspace_id = a.workspace_id
+     where a.workspace_id = $1 and a.status = 'pending' and r.status in ('queued', 'running')`, [workspaceId]);
+  return new Set(rows.map(({ id }) => id));
+}
+
 const querySchema = z.strictObject({
   status: z.enum(APPROVAL_STATUSES).optional(),
   limit: pageLimit,

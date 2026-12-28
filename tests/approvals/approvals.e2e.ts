@@ -268,6 +268,24 @@ test("the Approvals screen lists what waits first, and can decide", async ({ pag
   await expect(history).toHaveCount(2);
 });
 
+test("the Approvals screen continues a run whose server stopped just before the pause", async ({ page, db }) => {
+  await enterDemo(page);
+  const { incidentId, runId } = await propose(page);
+  // As it was right after the proposal was saved. For a few more seconds, its server seems to be at work.
+  await db.query("delete from public.run_events where run_id = $1 and data = '{\"status\":\"waiting_approval\"}'", [runId]);
+  await db.query("update public.runs set status = 'running', lease_until = now() + interval '6 seconds' where id = $1", [runId]);
+  await page.goto("/approvals");
+  await expect(state(page)).toHaveText("Getting ready for your decision…");
+  await button(page, "Approve").click();
+  await expect(card(page).getByRole("alert")).toHaveText("The investigation is not ready for a decision yet. Try again in a moment.");
+  await expect(state(page)).toHaveText("", { timeout: 30_000 });
+  expect((await db.query("select status from public.runs where id = $1", [runId])).rows[0].status).toBe("waiting_approval");
+  await expectUsable(page);
+  await button(page, "Approve").click();
+  await expect(state(page)).toHaveText("Ticket #1 was created.", { timeout: 30_000 });
+  expect(await ticketsOf(db, incidentId)).toHaveLength(1);
+});
+
 test("the history has pages", async ({ page, db }) => {
   await enterDemo(page);
   const { proposal } = await propose(page);

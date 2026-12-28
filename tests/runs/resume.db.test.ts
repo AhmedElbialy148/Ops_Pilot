@@ -169,11 +169,13 @@ describe.concurrent("two servers", () => {
     await expireLease(run.id);
     const before = await outcome(ref);
 
-    const work = vi.fn();
+    // Not vi.fn: Vitest empties its count whenever another test starts, and these run at the same time.
+    let worked = 0;
+    const work = async () => void worked++;
     for (const attempt of [() => lease.write(work), () => lease.wait(), () => lease.complete(), () => lease.fail("internal"), save]) {
       await expect(attempt()).rejects.toThrow(LeaseLost);
     }
-    expect(work).not.toHaveBeenCalled();
+    expect(worked).toBe(0);
     expect(await lease.renew()).toBe(false);
     await lease.release(60_000);
     expect(await outcome(ref)).toEqual(before);

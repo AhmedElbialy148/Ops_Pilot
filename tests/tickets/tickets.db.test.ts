@@ -140,6 +140,68 @@ describe.concurrent("moving a ticket", () => {
   });
 });
 
+describe.concurrent("a script that changes tickets without end", () => {
+  /** As if the ticket had been changed often, during the last hours. */
+  const changed = (me: Guest, id: string, times: number, ago = "3 hours") =>
+    pool().query("update public.tickets set version = 1 + $3::int, created_at = clock_timestamp() - $4::interval where workspace_id = $1 and id = $2", [me.workspaceId, id, times, ago]);
+
+  it("cannot change a guest's ticket any more after 300 changes of any kind", async () => {
+    const { me, ids } = await withTickets("open", "open", "done");
+    await changed(me, ids[0]!, 299);
+    expect((await patch(me, ids[0]!, { version: 300, body: "The last one." })).status).toBe(200);
+    const before = await rows(me);
+    for (const change of [{ body: "x".repeat(20_000) }, { title: "New" }, { beforeId: null }, { status: "done" }]) {
+      const reply = await patch(me, ids[0]!, { version: 301, ...change });
+      expect(reply.status, Object.keys(change)[0]).toBe(429);
+      expect(reply.headers.get("retry-after")).toBeNull();
+      expect(await reply.json()).toMatchObject({
+        code: "rate_limited", detail: "This ticket has been changed 300 times, the most that the demo allows. It cannot be changed any more.",
+      });
+    }
+    expect(await rows(me)).toEqual(before);
+    expect(await auditOf(me)).toEqual([]);
+    // Nothing would be written, so nothing is refused. The other tickets are not affected.
+    expect((await patch(me, ids[0]!, { version: 301, body: "The last one." })).status).toBe(200);
+    expect((await patch(me, ids[1]!, { version: 1, body: "Still possible" })).status).toBe(200);
+  });
+
+  it("lets only one of two simultaneous changes be the last one", async () => {
+    const { me, ids } = await withTickets("open");
+    await changed(me, ids[0]!, 299);
+    const replies = await Promise.all(["a", "b"].map((body) => patch(me, ids[0]!, { version: 300, body })));
+    expect(replies.map(({ status }) => status).toSorted()).toEqual([200, 409]);
+    expect((await rows(me))[0].version).toBe(301);
+  });
+
+  it("is slowed down across all tickets of a guest", async () => {
+    const { me, ids } = await withTickets("open", "open");
+    await changed(me, ids[0]!, 60, "0 seconds");
+    await changed(me, ids[1]!, 50, "0 seconds");
+    const before = await rows(me);
+    for (const [id, version] of [[ids[0]!, 61], [ids[1]!, 51]] as const) {
+      const reply = await patch(me, id, { version, body: "Again" });
+      expect(reply.status).toBe(429);
+      const wait = Number(reply.headers.get("retry-after"));
+      expect(wait).toBeGreaterThan(10);
+      expect(wait).toBeLessThanOrEqual(31);
+      expect((await reply.json()).detail).toBe(`Tickets were changed too often. Try again in ${wait} seconds.`);
+    }
+    expect(await rows(me)).toEqual(before);
+    await pool().query("update public.tickets set created_at = created_at - interval '31 seconds' where workspace_id = $1", [me.workspaceId]);
+    expect((await patch(me, ids[0]!, { version: 61, body: "Again" })).status).toBe(200);
+  });
+
+  it("the owner has a much higher limit", async () => {
+    const me = await owner();
+    const [ticket] = await seedTickets(pool(), me.workspaceId, ["open"]);
+    await changed(me, ticket!.id, 9_999, "0 seconds");
+    expect((await patch(me, ticket!.id, { version: 10_000, body: "The last one." })).status).toBe(200);
+    const reply = await patch(me, ticket!.id, { version: 10_001, body: "One more" });
+    expect(reply.status).toBe(429);
+    expect((await reply.json()).detail).toBe("This ticket has been changed 10000 times. It cannot be changed any more.");
+  });
+});
+
 describe.concurrent("editing a ticket", () => {
   it("saves title and body as typed, and leaves the approved text alone", async () => {
     const me = await owner();

@@ -8,7 +8,7 @@ import { QueueHeading, QueueLink } from "@/components/incidents/filters";
 import shared from "@/components/incidents/incidents.module.css";
 import { Loading } from "@/components/incidents/loading";
 import { Panel } from "@/components/ui/panel";
-import { listApprovals } from "@/server/approvals/approval";
+import { listApprovals, notPaused } from "@/server/approvals/approval";
 import { requirePageSession, type Session } from "@/server/auth/session";
 import { ProblemError } from "@/server/http/problem";
 
@@ -38,6 +38,7 @@ async function Approvals({ viewer, cursor }: { viewer: Session; cursor?: string 
       throw error;
     }),
   ]);
+  const early = waiting.items.length ? await notPaused(viewer.workspaceId) : null;
 
   if (waiting.items.length === 0 && past?.items.length === 0 && !cursor) {
     return (
@@ -54,7 +55,7 @@ async function Approvals({ viewer, cursor }: { viewer: Session; cursor?: string 
         <h2 id="waiting" className={shared.heading}>Waiting for a decision</h2>
         {waiting.items.length === 0 ? <p>Nothing waits for your decision.</p> : (
           <ul className={styles.list} aria-label="Waiting for a decision">
-            {waiting.items.map((approval) => <li key={approval.id}><FollowedProposal approval={approval} /></li>)}
+            {waiting.items.map((approval) => <li key={approval.id}><FollowedProposal approval={approval} early={early?.has(approval.id)} /></li>)}
           </ul>
         )}
         {waiting.nextCursor && <p className={shared.muted}>Only the latest {MOST} are shown.</p>}

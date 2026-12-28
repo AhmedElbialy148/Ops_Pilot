@@ -1,5 +1,4 @@
 import "server-only";
-import { describeOutcome } from "@/components/approvals/words";
 import { describeEvent, SEVERITY, STATUS } from "@/components/incidents/words";
 import { describeCause, describeNotice, EVIDENCE_KIND, QUALIFIER, RUN_STATUS } from "@/components/investigation/words";
 import type { Notice } from "@/server/agent/events";
@@ -22,6 +21,7 @@ const MAX_NOTICES = 20;
 /** Bytes. Together with the limits above, a report stays below 500 KB. */
 const EVIDENCE_BYTES = 170_000;
 const QUESTION_BYTES = 80_000;
+const EARLIER_BYTES = 40_000;
 
 const at = (iso: string) => `${iso.slice(0, 19).replace("T", " ")} UTC`;
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
@@ -64,7 +64,8 @@ function facts({ incident, run }: ReportData): string {
   ]);
 }
 
-function summary({ run, later, findings, proposal }: ReportData): string[] {
+function summary(data: ReportData): string[] {
+  const { run, later, findings } = data;
   const first = findings[0]!;
   const missing = run.notices.filter(({ code }) => MISSING.includes(code));
   return [
@@ -74,14 +75,33 @@ function summary({ run, later, findings, proposal }: ReportData): string[] {
     `**Likely cause (${QUALIFIER[first.qualifier].label.toLowerCase()}):** ${inline(first.title, MAX_TITLE)}`,
     paragraphs(first.explanation, MAX_TEXT),
     `**Check next:** ${inline(first.nextCheck, MAX_TEXT)}`,
-    `**Decision:** ${proposal ? shortDecision(proposal) : "No ticket was proposed."}`,
+    `**Decision:** ${shortDecision(data)}`,
   ];
 }
 
-const shortDecision = ({ status, ticket }: ReportedProposal) =>
-  status === "pending" ? "Decision pending."
-    : status === "approved" ? (ticket ? `Approved. Ticket ${ticket.number} was created.` : "Approved.")
-    : `${status === "denied" ? "Denied. " : ""}${describeOutcome(status)}`;
+// The summary and the section "Decision" both use these. Each is about one proposal only, because an earlier one can have a ticket.
+const LABEL = { pending: "Decision pending", approved: "Approved", denied: "Denied", expired: "Expired", cancelled: "Cancelled" };
+const OUTCOME = {
+  denied: "No ticket was created from this proposal.",
+  expired: "Nobody decided within 24 hours, so no ticket was created from this proposal.",
+  cancelled: "The investigation ended before a decision, so no ticket was created from this proposal.",
+};
+const NO_TICKET_YET = "Its ticket did not exist yet when this report was exported.";
+const noProposal = ({ status }: ReportData["run"]) =>
+  status === "queued" || status === "running" ? "This investigation has not proposed a ticket yet." : "This investigation proposed no ticket.";
+
+function shortDecision({ run, proposal, earlierProposals }: ReportData): string {
+  const approved = earlierProposals.filter(({ status }) => status === "approved");
+  const tickets = approved.flatMap(({ ticket }) => (ticket ? [ticket.number] : []));
+  const earlier = `${approved.length === 1 ? "An earlier proposal was" : `${approved.length} earlier proposals were`} approved`;
+  const created = tickets.length ? `: ticket${tickets.length === 1 ? "" : "s"} ${tickets.join(", ")}` : "";
+  return `${proposal ? describeStatus(proposal) : noProposal(run)}${approved.length ? ` ${earlier}${created}.` : ""}`;
+}
+
+const describeStatus = ({ status, ticket }: ReportedProposal) =>
+  status === "pending" ? `${LABEL.pending}.`
+    : status !== "approved" ? `${LABEL[status]}. ${OUTCOME[status]}`
+    : `${LABEL.approved}. ${ticket ? `Ticket ${ticket.number} was created.` : NO_TICKET_YET}`;
 
 /** The latest investigation has no findings, so the report is about an earlier one. */
 function describeLater({ status, partial, notices, createdAt }: NonNullable<ReportData["later"]>, reportedAt: string): string {
@@ -184,27 +204,42 @@ function uncertain({ run, findings, questions: asked }: ReportData): string[] {
   return open.length ? open : ["The investigation recorded no doubts. An AI model suggested the cause, so check it all the same."];
 }
 
-function decision({ run, proposal, earlierProposals }: ReportData): string[] {
-  const active = run.status === "queued" || run.status === "running";
+function decision({ run, proposal, earlierProposals: earlier, earlierLeft }: ReportData): string[] {
+  const entries = earlier.map((one) => ({ key: one, text: [`**Proposed on ${at(one.createdAt)}**`, ...describeProposal(one)].join("\n\n") }));
+  const approved = entries.filter(({ key }) => key.status === "approved");
+  const others = entries.filter(({ key }) => key.status !== "approved");
+  const chosen = fitting([...approved, ...others], EARLIER_BYTES);
+  // An approved one is at least named.
+  const named = approved.filter(({ key }) => !chosen.has(key))
+    .map(({ key: { ticket, decision: made } }) => `${ticket ? `ticket ${ticket.number}` : "without a ticket yet"}, approved on ${at(made!.at)}`);
+  const left = others.filter(({ key }) => !chosen.has(key)).length + earlierLeft;
   return [
-    ...(proposal ? describeProposal(proposal) : [active ? "No ticket has been proposed yet." : "No ticket was proposed."]),
-    ...(earlierProposals.length ? ["### Earlier proposals"] : []),
-    ...earlierProposals.flatMap((one) => [`**Proposed on ${at(one.createdAt)}**`, ...describeProposal(one)]),
+    ...(proposal ? describeProposal(proposal) : [noProposal(run)]),
+    ...(earlier.length ? ["### Earlier proposals"] : []),
+    ...entries.filter(({ key }) => chosen.has(key)).map(({ text }) => text),
+    ...(named.length ? [`Also approved, without details because the report would be too long: ${named.join("; ")}.`] : []),
+    ...(left ? [`${left} more ${left === 1 ? "proposal is" : "proposals are"} left out. None of them was approved.`] : []),
   ];
 }
 
+/** A person decided about the text of the proposal. Whatever the ticket says by now is marked as edited. */
 function describeProposal({ status, title, createdAt, expiresAt, decision: made, ticket }: ReportedProposal): string[] {
+  const label = `**${LABEL[status]}.**`;
   const proposed = `**Proposed ticket:** ${inline(title, MAX_TITLE)}`;
   if (status === "pending") {
-    return [`**Decision pending.** The ticket was proposed on ${at(createdAt)}. A person can approve or deny it until ${at(expiresAt)}. No ticket exists yet.`, proposed];
+    return [`${label} The ticket was proposed on ${at(createdAt)}. A person can approve or deny it until ${at(expiresAt)}. There is no ticket for it yet.`, proposed];
   }
-  if (!made) return [`**${status === "expired" ? "Expired" : "Cancelled"}.** ${describeOutcome(status)}`, proposed];
+  if (status === "expired" || status === "cancelled") return [`${label} ${OUTCOME[status]}`, proposed];
   return [
-    `**${status === "approved" ? "Approved" : "Denied"}.** ${made.by} decided this on ${at(made.at)}.`,
-    ...(made.reason ? [`**Reason:** ${inline(made.reason, MAX_REASON)}`] : []),
-    ...(status === "denied" ? [describeOutcome(status), proposed]
-      : ticket ? [`**Ticket ${ticket.number}:** ${inline(ticket.title, MAX_TITLE)}`]
-      : ["The ticket did not exist yet when this report was exported.", proposed]),
+    `${label} ${made!.by} decided this on ${at(made!.at)}.`,
+    ...(made!.reason ? [`**Reason:** ${inline(made!.reason, MAX_REASON)}`] : []),
+    ...(status === "denied" ? [OUTCOME.denied, proposed]
+      : !ticket ? [NO_TICKET_YET, proposed]
+      : [
+        `**Ticket ${ticket.number}:** ${inline(title, MAX_TITLE)}`,
+        ...(ticket.title === title ? [] : [`**Title now, edited after the approval:** ${inline(ticket.title, MAX_TITLE)}`]),
+        ...(ticket.rewritten ? ["The description of this ticket was edited after the approval, so it is no longer the text that was approved."] : []),
+      ]),
   ];
 }
 

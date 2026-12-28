@@ -1,7 +1,7 @@
 ---
 phase: PH-03
 requires: ["PH-02"]
-exit: pending
+exit: passed
 ---
 # PH-03 — A person's decision becomes a ticket and a report
 
@@ -40,3 +40,4 @@ Expected:
 5. The second report shows the denial and its reason.
 
 ## Exit evidence
+- Exit: passed @65c2554 — 2026-12-28 scenario in two browser tabs on the finished build: 5/5 observations matched; phase review approved, F-1 to F-5 fixed, F-6 moved to T-018 AC-09, F-7 to T-015

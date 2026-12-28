@@ -21,7 +21,9 @@ export type ReportedQuestion = {
   askedAt: string; status: RunStatus; question: string; answer: string | null; citations: string[];
   partial: boolean; notices: Notice[];
 };
-export type ReportedProposal = Omit<Approval, "ticket"> & { ticket: { number: number; title: string } | null };
+export type ReportedProposal = Omit<Approval, "ticket"> & { ticket: ReportedTicket | null };
+/** As it is now. People can edit it after the approval. */
+export type ReportedTicket = { number: number; title: string; /** Its text is not the approved one any more. */ rewritten: boolean };
 
 /** Everything that a report says, from one moment. */
 export type ReportData = {
@@ -34,8 +36,10 @@ export type ReportData = {
   evidence: Omit<EvidenceItem, "id">[];
   /** Of the reported run. Null when it proposed no ticket. */
   proposal: ReportedProposal | null;
-  /** Of earlier runs, the newest first. */
+  /** Of earlier runs, the newest first: every approved one, and the latest others. */
   earlierProposals: ReportedProposal[];
+  /** How many more there are. None of them was approved. */
+  earlierLeft: number;
   /** The latest ones, the oldest first. */
   questions: ReportedQuestion[];
   /** The latest investigation, when it is a later one than `run`. It has no findings. */
@@ -43,6 +47,7 @@ export type ReportData = {
 };
 
 const MAX_QUESTIONS = 50;
+/** Of earlier proposals that were not approved. */
 const MAX_EARLIER = 5;
 
 export async function reportState(workspaceId: string, incidentId: string): Promise<ReportState> {
@@ -75,9 +80,9 @@ export async function loadReport(workspaceId: string, incidentId: string): Promi
     const investigation = [workspaceId, run.investigation_id];
     const findings = await findingsOf(db, workspaceId, run.id);
     const questions = await questionsOf(db, investigation);
-    const { proposals, own } = await proposalsOf(db, investigation, run.id);
+    const { own, earlier, left } = await proposalsOf(db, investigation, run.id);
     return {
-      incident, findings, questions, run: toRun(run), proposal: own, earlierProposals: proposals,
+      incident, findings, questions, run: toRun(run), proposal: own, earlierProposals: earlier, earlierLeft: left,
       evidence: await evidenceOf(db, investigation, findings, questions),
       later: runs[0] === run ? null : toRun(runs[0]),
     };
@@ -116,15 +121,22 @@ async function questionsOf(db: PoolClient, investigation: string[]): Promise<Rep
 
 async function proposalsOf(db: PoolClient, investigation: string[], runId: string) {
   const { rows } = await db.query(
-    `select ${APPROVAL_JSON} as approval,
-       (select t.title from public.tickets t where t.workspace_id = a.workspace_id and t.approval_id = a.id) as ticket_title
-     from ${APPROVAL_TABLES} where a.workspace_id = $1 and a.investigation_id = $2
-     order by a.run_id = $3 desc, a.created_at desc, a.id desc limit ${MAX_EARLIER + 1}`, [...investigation, runId]);
-  const all = rows.map(({ approval, ticket_title }): ReportedProposal => {
+    `select * from (
+       select ${APPROVAL_JSON} as approval, t.title as ticket_title, t.body <> a.body as rewritten, a.created_at, a.id,
+         a.run_id = $3 as own, a.status = 'approved' as approved,
+         row_number() over (partition by a.run_id = $3, a.status = 'approved' order by a.created_at desc, a.id desc) as place,
+         (count(*) filter (where a.run_id <> $3 and a.status <> 'approved') over ())::int as others
+       from ${APPROVAL_TABLES} left join public.tickets t on t.workspace_id = a.workspace_id and t.approval_id = a.id
+       where a.workspace_id = $1 and a.investigation_id = $2) p
+     where own or approved or place <= ${MAX_EARLIER} order by created_at desc, id desc`, [...investigation, runId]);
+  const all = rows.map(({ approval, ticket_title, rewritten }): ReportedProposal => {
     const { ticket, ...rest } = toApproval(approval);
-    return { ...rest, ticket: ticket && { number: ticket.number, title: ticket_title } };
+    return { ...rest, ticket: ticket && { number: ticket.number, title: ticket_title, rewritten } };
   });
-  return { own: all.find((one) => one.runId === runId) ?? null, proposals: all.filter((one) => one.runId !== runId).slice(0, MAX_EARLIER) };
+  return {
+    own: all.find((one) => one.runId === runId) ?? null, earlier: all.filter((one) => one.runId !== runId),
+    left: Math.max(0, (rows[0]?.others ?? 0) - MAX_EARLIER),
+  };
 }
 
 /** Cited as such, or named in a text, such as [L3]. */

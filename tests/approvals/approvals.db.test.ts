@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { notPaused } from "@/server/approvals/approval";
 import { payloadHash } from "@/server/approvals/payload";
 import { postgresStore, writeAlone } from "@/server/agent/store";
 import type { ChatRequest } from "@/server/ai/chat";
@@ -98,18 +99,17 @@ describe.concurrent("approving", () => {
   });
 
   it("numbers the tickets of a workspace without repeats when many are created at once", async () => {
-    const me = await owner();
-    const all = [];
-    for (const key of ["payment-service", "sign-in", "product-images"]) all.push(await proposed(me, key));
-    await Promise.all(all.map((run) => decided(me, run.id)));
-    await Promise.all(all.map((run) => advanceRun({ workspaceId: me.workspaceId, runId: run.id })));
+    const [me, other] = [await owner(), await owner()];
+    const [mine, theirs] = await Promise.all([
+      Promise.all(["payment-service", "sign-in", "product-images"].map((key) => proposed(me, key))), waiting(other)]);
+    await Promise.all(mine.map((run) => decided(me, run.id)));
+    await Promise.all(mine.map((run) => advanceRun({ workspaceId: me.workspaceId, runId: run.id })));
     expect((await ticketsOf(me)).map(({ number }) => number)).toEqual([1, 2, 3]);
     // Every workspace has numbers of its own.
-    const other = await waiting();
-    await other.decide();
-    await other.follow();
-    expect((await ticketsOf(other.me)).map(({ number }) => number)).toEqual([1]);
-  });
+    await theirs.decide();
+    await theirs.follow();
+    expect((await ticketsOf(other)).map(({ number }) => number)).toEqual([1]);
+  }, 60_000); // Several whole investigations. It checks numbers, not speed.
 
   it("keeps an optional reason, without its secrets", async () => {
     const { me, proposal, decide } = await waiting();
@@ -274,6 +274,59 @@ describe.concurrent("a server that is killed", () => {
     expect((await follow()).at(-1)!.data).toEqual({ status: "completed" });
     expect(await ticketsOf(me)).toHaveLength(1);
   }, 30_000);
+});
+
+describe.concurrent("a server that is killed after it saved the proposal and before the pause", () => {
+  async function stopped() {
+    const me = await owner();
+    const run = await started(me);
+    const ref = { workspaceId: me.workspaceId, runId: run.id };
+    expect(await inOwnProcess(ref, { before: "pause", nth: 1 })).toBe("killed");
+    expect(await stored(run.id)).toMatchObject({ status: "running", segment: 1 });
+    return { me, run, ref };
+  }
+
+  it("does not keep a person who only uses the API from deciding", async () => {
+    const { me, run } = await stopped();
+    await expireLease(run.id);
+    const { items: [proposal] } = await (await as(me).approvals("?status=pending")).json();
+    const decide = () => as(me).decide(proposal.id, { decision: "approve", payloadHash: proposal.payloadHash });
+    const before = as(me).scheduled().length;
+    const first = await decide();
+    expect(first.status).toBe(409);
+    expect(await first.json()).toMatchObject({
+      code: "state_conflict", detail: "The investigation is not ready for a decision yet. Try again in a moment.", current: { id: proposal.id, status: "pending" },
+    });
+    expect(await ticketsOf(me)).toEqual([]);
+    // What the server does after that reply.
+    await Promise.all(as(me).scheduled().slice(before).map((work) => work()));
+    expect((await decide()).status).toBe(200);
+    await as(me).scheduled().at(-1)!();
+    expect(await ticketsOf(me)).toMatchObject([{ approval_id: proposal.id, title: proposal.title }]);
+    expect(await stored(run.id)).toMatchObject({ status: "completed" });
+  }, 30_000);
+
+  it("is told apart from one that waits, until the run has paused", async () => {
+    const { me, run, ref } = await stopped();
+    const { id } = await proposalOf(run.id);
+    expect(await notPaused(me.workspaceId)).toEqual(new Set([id]));
+    expect(await notPaused((await owner()).workspaceId)).toEqual(new Set());
+    await expireLease(run.id);
+    await advanceRun(ref);
+    expect(await notPaused(me.workspaceId)).toEqual(new Set());
+    expect((await proposalOf(run.id)).status).toBe("pending");
+  }, 30_000);
+
+  it("other refusals continue nothing", async () => {
+    const { me, proposal, decide } = await waiting();
+    const before = as(me).scheduled().length;
+    expect((await as(me).decide(proposal.id, { ...answerTo(proposal), payloadHash: "x" })).status).toBe(409);
+    expect(as(me).scheduled()).toHaveLength(before);
+    expect((await decide()).status).toBe(200);
+    expect(as(me).scheduled()).toHaveLength(before + 1);
+    expect((await decide()).status).toBe(409);
+    expect(as(me).scheduled()).toHaveLength(before + 1);
+  });
 });
 
 describe.concurrent("without a person's approval", () => {
@@ -476,19 +529,20 @@ describe.concurrent("the pause", () => {
     // Stopped right after the pause: only that step was done.
     let steps = 0;
     const lease = (await takeLease(ref))!;
-    const reads = vi.fn();
+    // Not vi.fn: Vitest empties its count whenever another test starts, and these run at the same time.
+    let reads = 0;
     const outcome = await investigate({
       ...ref, checkpointer: checkpointer(lease.write), emit: async () => {}, shouldStop: () => ++steps > 1,
       write: (work) => lease.write((db) => work({
         query: ((text: string, values: unknown[]) => {
-          if (/from public\.approvals/.test(text)) reads();
+          if (/from public\.approvals/.test(text)) reads++;
           return db.query(text, values);
         }) as typeof db.query,
       })),
     });
     expect(outcome.status).toBe("stopped");
     // Once to see whether the step may be woken up, and once to choose what follows it.
-    expect(reads).toHaveBeenCalledTimes(2);
+    expect(reads).toBe(2);
     expect(await pauses()).toBe(1);
     await lease.release();
     await advanceRun(ref);

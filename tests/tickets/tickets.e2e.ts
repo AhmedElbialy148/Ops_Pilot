@@ -563,6 +563,21 @@ test("typed text survives a lost connection, and leaving asks first", async ({ p
   expect(asked).toHaveLength(3);
 });
 
+test("text that cannot be saved any more stays in the form", async ({ page, db }) => {
+  const { tickets } = await withTickets(page, db, ["open"]);
+  await db.query("update public.tickets set version = 301 where id = $1", [tickets[0]!.id]);
+  await page.goto(`/tickets/${tickets[0]!.id}`);
+  await page.getByRole("button", { name: "Edit" }).click();
+  await title(page).fill("A new title");
+  await body(page).fill("Words that took me an hour.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(text(page).getByRole("alert")).toHaveText("This ticket has been changed 300 times, the most that the demo allows. It cannot be changed any more.");
+  await expect(title(page)).toHaveValue("A new title");
+  await expect(body(page)).toHaveValue("Words that took me an hour.");
+  await expectUsable(page);
+  expect((await db.query("select title, version from public.tickets where id = $1", [tickets[0]!.id])).rows).toEqual([{ title: "Ticket 1", version: 301 }]);
+});
+
 test("text that a person or an AI wrote stays text", async ({ page, db }) => {
   const { tickets } = await withTickets(page, db, ["open"], "/tickets");
   const hostile = `<img src=x onerror="document.title='owned'"> **bold** [click](javascript:alert(1)) ${"x".repeat(100)}`;

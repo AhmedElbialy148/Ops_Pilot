@@ -1,17 +1,17 @@
 ---
 id: T-015
 title: The owner connects a real app and its failures open incidents
-status: pending
+status: assigned
 kind: feature
 requirements: ["R-13"]
 depends_on: ["T-004","T-008"]
 reads: ["docs/API.md","docs/adr/ADR-004-push-intake-and-detection.md","docs/spikes/runtime.md"]
-writes: ["supabase/migrations","src/server/projects","src/server/intake","src/app/api/projects","src/app/api/ingest","src/app/(console)/integrations","src/components/integrations","docs/guides/connect-an-app.md","examples/send-logs","tests/intake","src/components/shell/nav.ts","tests/access/fixtures.ts"]
+writes: ["supabase/migrations","src/server/projects","src/server/intake","src/app/api/projects","src/app/api/ingest","src/app/(console)/integrations","src/components/integrations","docs/guides/connect-an-app.md","examples/send-logs","tests/intake","src/components/shell/nav.ts","tests/access/fixtures.ts","src/server/runs/limits.ts","src/server/incidents","src/components/incidents","src/server/http","src/server/db/env.ts","src/proxy.ts","tests/detection","tests/access","tests/projects","tests/smoke/local-stack.ts","scripts/dev.mjs",".env.example","README.md","docs/API.md","docs/DATABASE.md","docs/ARCHITECTURE.md","src/app/(console)/incidents","src/app/(console)/overview","tests/incidents","src/components/investigation/start-form.tsx","src/components/investigation/questions.tsx","src/server/runs/start.ts","src/server/runs/ask.ts","docs/PRD.md"]
 resources: ["db-migrations"]
-owner: null
-attempt: 0
+owner: impl-T-015-a1
+attempt: 1
 budget: 3
-base: null
+base: 8ec87e6
 ---
 # T-015 — The owner connects a real app and its failures open incidents
 
@@ -48,3 +48,5 @@ flowchart TD
 Revoke the project's key to stop intake at once, or revert the commit. Deleting a project removes its logs permanently.
 
 ## Evidence
+- Note: 2026-12-28 claimed by impl-T-015-a1 at @8ec87e6 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-28 PH-04 needs PH-02 only; runs beside the PH-03 review

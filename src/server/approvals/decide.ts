@@ -6,7 +6,7 @@ import { ProblemError } from "@/server/http/problem";
 import { parse } from "@/server/http/validate";
 import { maskText } from "@/server/intake/mask";
 import { addStatusEvent, isGone, type RunRef } from "@/server/runs/lease";
-import { approvalNotFound, findApproval } from "./approval";
+import { approvalNotFound, findApproval, type Approval } from "./approval";
 import { expireProposals } from "./expiry";
 import { MAX_REASON, MIN_REASON } from "./vocabulary";
 
@@ -20,6 +20,13 @@ const decideSchema = z.strictObject({
 });
 
 export type Decided = { id: string; status: "approved" | "denied"; decidedAt: string; reason: string | null };
+
+/** The proposal is saved, but its run has not paused for the decision. `run` is for advanceRun(), should its server have stopped. */
+export class NotPaused extends ProblemError {
+  constructor(current: Approval, readonly run: RunRef) {
+    super("state_conflict", "The investigation is not ready for a decision yet. Try again in a moment.", { current });
+  }
+}
 
 /**
  * Saves a person's decision about the text they saw, once, and lets the run go on. The ticket is not created here: that is
@@ -78,7 +85,7 @@ export async function decide(
       }
       if (current.status === "expired" || late) return refuse("approval_expired", "This request has expired.");
       if (current.payloadHash !== payloadHash) return refuse("payload_changed", "The proposal changed. Review it again.");
-      return refuse("state_conflict", "The investigation is not ready for a decision yet. Try again in a moment.");
+      return new NotPaused(current, { workspaceId, runId });
     }
   }).catch((error) => {
     throw isGone(error) ? approvalNotFound() : error;

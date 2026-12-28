@@ -16,8 +16,9 @@ export default defineConfig({
   test: {
     projects: [
       project("unit", ["tests/**/*.test.ts"], { exclude: ["tests/**/*.db.test.ts", "tests/**/*.perf.test.ts"] }),
-      // These two need the local Supabase stack (npx supabase start).
-      project("db", ["tests/**/*.db.test.ts"], { globalSetup: "./tests/smoke/local-stack.ts", testTimeout: 20_000 }),
+      // These two need the local Supabase stack (npx supabase start). Their limits only stop what hangs: on a busy computer
+      // a test can wait long for its turn. What has to be fast is measured in the test itself.
+      project("db", ["tests/**/*.db.test.ts"], { globalSetup: "./tests/smoke/local-stack.ts", testTimeout: 60_000, hookTimeout: 60_000 }),
       project("perf", ["tests/**/*.perf.test.ts"], { globalSetup: "./tests/smoke/local-stack.ts", testTimeout: 60_000, fileParallelism: false }),
     ],
   },

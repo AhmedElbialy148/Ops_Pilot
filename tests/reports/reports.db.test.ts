@@ -172,8 +172,8 @@ describe.concurrent("what a report says about doubt and decisions", () => {
     expect(top).toContain("- Partial evidence: the runbook search failed twice, so its results are missing.");
     expect(section(report, "What remains uncertain")).toMatch(/- Some evidence is missing\.\n- Partial evidence: [^\n]+\n- No runbook evidence found/);
     const { decided_at } = await proposalOf(run.id);
-    expect(section(report, "Decision")).toContain(`**Denied.** The owner decided this on ${utc(decided_at)}.\n\n**Reason:** Wait for \\*the\\* release.\n\nNo ticket was created.`);
-    expect(section(report, "Summary")).toContain("**Decision:** Denied. No ticket was created.");
+    expect(section(report, "Decision")).toContain(`**Denied.** The owner decided this on ${utc(decided_at)}.\n\n**Reason:** Wait for \\*the\\* release.\n\nNo ticket was created from this proposal.`);
+    expect(section(report, "Summary")).toContain("**Decision:** Denied. No ticket was created from this proposal.");
   });
 
   it("a complete run does not say that evidence is missing", async () => {
@@ -198,14 +198,14 @@ describe.concurrent("what a report says about doubt and decisions", () => {
     const me = await owner();
     const approved = await proposed(me);
     await decided(me, approved.id);
-    expect(section(await reportOf(me, approved.incidentId), "Decision")).toContain("The ticket did not exist yet when this report was exported.");
+    expect(section(await reportOf(me, approved.incidentId), "Decision")).toContain("Its ticket did not exist yet when this report was exported.");
     const late = await proposed(me, "sign-in");
     await change("update public.approvals set created_at = now() - interval '25 hours', expires_at = clock_timestamp() where run_id = $1", late.id);
-    expect(section(await reportOf(me, late.incidentId), "Decision")).toContain("**Expired.** Nobody decided within 24 hours, so no ticket was created.");
+    expect(section(await reportOf(me, late.incidentId), "Decision")).toContain("**Expired.** Nobody decided within 24 hours, so no ticket was created from this proposal.");
     const stopped = await proposed(me, "product-images");
     expect((await as(me).cancel(stopped.id)).status).toBe(200);
     const report = await reportOf(me, stopped.incidentId);
-    expect(section(report, "Decision")).toContain("**Cancelled.** The investigation ended before a decision, so no ticket was created.");
+    expect(section(report, "Decision")).toContain("**Cancelled.** The investigation ended before a decision, so no ticket was created from this proposal.");
     expect(section(report, "What remains uncertain")).toContain("The investigation ended early, after it had saved its findings.");
   });
 
@@ -220,7 +220,7 @@ describe.concurrent("what a report says about doubt and decisions", () => {
     expect(doubts).toContain("The likely cause is only weakly supported.");
     expect(doubts).toContain("The likely cause has evidence against it: L2.");
     expect(doubts).toContain("The evidence does not answer question 1.");
-    expect(section(report, "Decision")).toContain("No ticket was proposed.");
+    expect(section(report, "Decision")).toContain("This investigation proposed no ticket.");
     // Also what is only named in the text.
     expect(report).toMatch(/### L3\n[^]*?Named in the likely cause/);
   });
@@ -244,6 +244,44 @@ describe.concurrent("what a report says about doubt and decisions", () => {
     expect(await later("failed")).toContain("failed before it found a cause.");
     expect(await later("cancelled")).toContain("was cancelled before it found a cause.");
     expect(await later("running")).toContain("has not found a cause yet.");
+  });
+
+  it("a ticket that was edited after the approval does not change what was approved", async () => {
+    const me = await owner();
+    const run = await investigated(me);
+    const { title } = await proposalOf(run.id);
+    const decisionOf = async () => readable(section(await reportOf(me, run.incidentId), "Decision"));
+    expect(await decisionOf()).toContain(`**Ticket 1:** ${title}`);
+    expect(await decisionOf()).not.toContain("edited after the approval");
+    await change("update public.tickets set title = 'Drop the database' where workspace_id = $1", me.workspaceId);
+    const renamed = await decisionOf();
+    expect(renamed).toContain(`**Ticket 1:** ${title}\n\n**Title now, edited after the approval:** Drop the database`);
+    expect(renamed).not.toContain("description");
+    await change("update public.tickets set title = $2, body = body || '.' where workspace_id = $1", me.workspaceId, title);
+    const rewritten = await decisionOf();
+    expect(rewritten).toContain("The description of this ticket was edited after the approval, so it is no longer the text that was approved.");
+    expect(rewritten).not.toContain("Title now");
+  });
+
+  it("an approved proposal is kept however old it is, and those that are left out are counted", async () => {
+    const me = await owner();
+    const run = await investigated(me);
+    await change(
+      `with run as (
+         insert into public.runs (workspace_id, investigation_id, kind, status, finished_at)
+         select $1, $2, 'initial', 'completed', now() from generate_series(1, 7) returning id, workspace_id, investigation_id)
+       insert into public.approvals (workspace_id, investigation_id, run_id, status, title, body, payload_hash)
+       select workspace_id, investigation_id, id, 'expired', 'Try ' || row_number() over (), 'x', 'sha256:' || repeat('0', 64) from run`,
+      me.workspaceId, run.investigationId);
+    await change("update public.approvals set created_at = created_at + make_interval(secs => 0.001 * right(title, 1)::int) where workspace_id = $1 and status = 'expired'", me.workspaceId);
+    const next = await (await as(me).start(run.incidentId)).json();
+    await advanceRun({ workspaceId: me.workspaceId, runId: next.id });
+    const report = await reportOf(me, run.incidentId);
+    const [now, earlier] = section(report, "Decision").split("### Earlier proposals");
+    expect(now).toContain("**Decision pending.**");
+    expect([...earlier!.matchAll(/Try \d|Ticket \d/g)].map(([text]) => text)).toEqual(["Try 7", "Try 6", "Try 5", "Try 4", "Try 3", "Ticket 1"]);
+    expect(earlier).toContain("2 more proposals are left out. None of them was approved.");
+    expect(section(report, "Summary")).toContain("**Decision:** Decision pending. An earlier proposal was approved: ticket 1.");
   });
 
   it("decisions about earlier proposals are included", async () => {
@@ -283,7 +321,7 @@ it("text from outside stays inside its block or its line, and adds no heading, l
     await change("update public.runs set notices = jsonb_build_array(jsonb_build_object('code', 'tool_failed', 'message', $2::text)), partial = true where workspace_id = $1", ...values);
     await change("update public.runs set question = $2, answer = $2 where workspace_id = $1 and kind = 'follow_up'", ...values);
     await change("update public.approvals set title = left($2, 200), reason = $2 where workspace_id = $1", ...values);
-    await change("update public.tickets set title = left($2, 200) where workspace_id = $1", ...values);
+    await change("update public.tickets set title = left('Now ' || $2, 200), body = 'Edited' where workspace_id = $1", ...values);
     const report = await reportOf(me, run.incidentId);
     expect(report).not.toContain("hunter22");
     expect(skeleton(report), hostile).toEqual(clean);
