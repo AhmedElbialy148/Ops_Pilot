@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: session, demo shop, incident, run, question, approval, ticket, report, knowledge search, document list, project and intake operations are built; the rest is planned. Last changed: 2026-12-28. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop, incident, run, question, approval, ticket, report, knowledge search, document, project and intake operations are built; the rest is planned. Last changed: 2026-12-28. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -46,7 +46,7 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | update-ticket | R-10 | `PATCH /api/tickets/{id}` | member | own workspace | 200 | 404, 409, 422, 429 | Title, body, status or position |
 | search-knowledge | R-11, R-14 | `GET /api/knowledge/search?q=` | member | shared library and own documents | 200, with `degraded` when keyword-only | 422 | May call the embedding provider; counted for guests |
 | list-documents | R-11 | `GET /api/documents` | member | shared library and own documents | 200 | — | None |
-| upload-document | R-11 | `POST /api/documents` | owner | own workspace | 202 | 403, 413, 422 | File stored, processing starts |
+| upload-document | R-11 | `POST /api/documents` | owner | own workspace | 202 | 403, 413, 422, 429, 503 | File stored, processing starts |
 | retry-document | R-11 | `POST /api/documents/{id}/retry` | owner | own documents that failed, or have made no progress for 10 minutes | 202 | 403, 404, 409 | Processing starts again |
 | delete-document | R-11 | `DELETE /api/documents/{id}` | owner | own documents | 204 | 403, 404 | File and passages deleted; saved evidence snippets remain |
 | report | R-12 | `GET /api/incidents/{id}/report.md` | member | own workspace | 200 | 404, 409 | None |
@@ -108,7 +108,24 @@ Replies 202 with `opened` (whether this call opened the incident), `incident` (`
 
 - **Search:** `q` has 1 to 200 characters after trimming; any other parameter is refused. Replies `{ items, degraded }` with at most 10 passages, best match first. Each has `id`, `documentId`, `title`, `location` (such as a heading), `text` and `library` (true for the shared library). No match gives an empty list.
 - **Degraded:** `degraded: true` means that only words were compared, not meaning. This happens when the AI provider fails, takes longer than 4 seconds or has no key. For guests it also happens while `GUEST_RUNS_ENABLED` is not `on`, and after 30 searches by meaning in their workspace. A search counts even if the provider then fails.
-- **List:** replies `{ items }` by title, the workspace's own documents first. Each has `id`, `title`, `library`, `status` (`processing`, `ready`, `failed`) and `createdAt`. It has no pages yet.
+- **List:** replies `{ items }` by title, the workspace's own documents first. Each has `id`, `title`, `library`, `fileName` (null for the library), `status` (`processing`, `ready`, `failed`), `failure` (`code`, `text` and `again`, or null) and `createdAt`. It has no pages, because a workspace has at most 25 documents.
+
+## Operations: upload-document, retry-document, delete-document
+
+- **Upload:** the body is the file itself, and `?name=` its name (1 to 200 characters). The type is judged by the content: a PDF, or Markdown in UTF-8. Replies 202 with the document, in the form of the list. Up to 4 MB, counted while reading.
+- **Processing** continues after the reply. The document is searchable once all of it is ready. Read the list to follow it. A document that fails has a reason. `again` is false when the same file can only fail again.
+- **Limits of a document:** 200 pages, 200 passages and about 300,000 characters. Beyond them it fails with `too_long`.
+- **Retry:** only for a document that failed or has not moved on for 10 minutes. Otherwise 409 `state_conflict` with `current`.
+- **Delete:** also while it is being processed. Removes the file and its passages. Snippets that an investigation saved as evidence stay.
+- **Not found:** a library document, another workspace's document and an unknown ID get the same 404.
+
+| Case | Status | Code | Example detail |
+|---|---|---|---|
+| Guest | 403 | `forbidden` | — |
+| Over 4 MB | 413 | `too_large` | This file is larger than 4 MB. |
+| Empty, or another type | 422 | `validation` | Only PDF files and Markdown files with UTF-8 text are supported. |
+| 25 documents already | 429 | `storage_full` | There is room for 25 documents. Delete one first. |
+| File store does not answer | 503 | `provider_unavailable` | The file could not be stored. Try again in a few minutes. |
 
 ## Operation: start-run
 

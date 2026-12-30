@@ -4,9 +4,9 @@ title: Expired guest data is deleted automatically
 status: pending
 kind: feature
 requirements: ["R-14","R-07","R-09"]
-depends_on: ["T-012","T-015"]
+depends_on: ["T-012","T-015","T-017"]
 reads: ["docs/DATABASE.md","docs/spikes/runtime.md","src/server/auth"]
-writes: ["supabase/migrations","src/server/cleanup","src/components/shell","tests/cleanup","tests/access/fixtures.ts"]
+writes: ["supabase/migrations","src/server/cleanup","src/components/shell","tests/cleanup","tests/access/fixtures.ts","src/server/knowledge","src/server/storage","tests/uploads"]
 resources: ["db-migrations"]
 owner: null
 attempt: 0
@@ -29,6 +29,7 @@ flowchart TD
 ## Why it waits
 - T-012: approvals and tickets, the last guest-owned tables to be added, and the function that closes abandoned runs.
 - T-015: the hourly job and its scheduling.
+- T-017: the stored files that can be left over.
 
 ## Acceptance
 - [ ] AC-01 R-14 After the job runs, an expired guest that has incidents, runs, approvals and tickets leaves 0 rows in every workspace-owned table, 0 checkpoints and no anonymous user. The test lists tables from the database. Check: `npm run test:db -- cleanup` (planned)
@@ -40,6 +41,7 @@ flowchart TD
 - [ ] AC-07 R-07 R-09 The scheduled job runs on an owner workspace with four runs. The approved one, stalled for over an hour, gets its ticket. The plain one, stalled for over 24 hours, is marked failed with its evidence kept. A proposal made 23 hours ago in a run that started 30 hours ago is untouched, and one made 25 hours ago is expired. Check: `npm run test:db -- cleanup` (planned)
 - [ ] AC-08 R-14 Guest creation attempts older than an hour are deleted by the job even when no new guest arrives. Anonymous users with no workspace, older than an hour, are deleted too. Check: `npm run test:db -- cleanup` (planned)
 - [ ] AC-09 R-09 Before the job is scheduled, the closing function completes a run whose proposal was denied and that stalled for an hour, without a ticket. It is not marked failed, and no new try is offered. Check: `npm run test:db -- closing` (planned)
+- [ ] AC-10 R-14 (negative) A stored file whose document row is gone, because its deletion failed, is removed the next time the owner uploads or deletes a document. A file that belongs to a row, or is still being uploaded, stays. SQL cannot delete stored files, so this is not part of the hourly job. Check: `npm run test:db -- uploads` (planned)
 
 ## Recovery
 Disable the scheduled job. Data already deleted cannot be restored, so AC-02 must pass before the job is enabled in production.

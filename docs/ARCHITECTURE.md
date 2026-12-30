@@ -58,7 +58,7 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 | Intake | `src/server/intake` | Validate, redact and store logs and changes; apply detection rules |
 | Demo shop | `src/server/demo-shop` | Failure scenarios that call Intake |
 | Incidents | `src/server/incidents` | Incident lifecycle and timeline |
-| Knowledge | `src/server/knowledge` | Documents, passages, search |
+| Knowledge | `src/server/knowledge` | Documents, uploads and their processing, passages, search |
 | Agent | `src/server/agent` | LangGraph graph, tools, model adapter, tool policy |
 | Runs | `src/server/runs` | Run lifecycle, lease, event log, usage limits |
 | Approvals and tickets | `src/server/approvals`, `src/server/tickets` | Decisions, ticket creation and moves |
@@ -83,8 +83,9 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 | Real app → intake API | Connected app; OpsPilot | Project key, stored only as a hash; it decides the project and workspace | The key comes first, then the rate, which is counted in the database so that it holds across servers, and only then is the body read. Size and count limits, schema, secret redaction, and limits for a day and for the space of one app. The reply never says what was detected |
 | API → database | OpsPilot; Supabase | The server uses a privileged connection, and every query names the workspace taken from the session. Row-level security is a second barrier: it limits what someone can do by using a browser's token directly against Supabase. Such tokens can only read their own workspace, never write, and cannot read key hashes | Workspace filter in every query, proven by a cross-workspace test for each operation; row-level security, proven by a test that lists all tables; foreign keys that include the workspace |
 | Agent → tools | Model output (untrusted); typed tools | The run's workspace and project are fixed by the server; the model cannot supply them | Tool allowlist, argument schema, result size |
+| Uploaded file → OpsPilot | The owner's file (untrusted); the PDF reader | Owner session | Real size, type by content, and limits on pages, text and number. PDFs are read in a thread of their own, with limits on time and memory and without the server's settings |
 | Evidence → model | Logs, changes and documents (untrusted); model | — | Marked as quoted data. The safety guarantee comes from what the tools can do, not from the prompt |
-| OpsPilot → AI provider | OpsPilot; Google | Server-only key | Only redacted text. Real projects are refused unless AI use is on (D-18) |
+| OpsPilot → AI provider | OpsPilot; Google | Server-only key | Logs, changes and questions are redacted. Uploaded documents are sent as they are, and the upload form says so. Real projects are refused unless AI use is on (D-18) |
 
 ## How a run executes
 
@@ -169,6 +170,7 @@ Key takeaway: the decision is durable first, and repeating the ticket step canno
 | Model cites unknown evidence | Citation check | Nothing invalid is shown | One corrected attempt, then the finding or answer is dropped with a notice | Agent |
 | Prompt injection in evidence | Denied tool call recorded | Denied entry in the trace | None needed; tools cannot perform the action | Agent |
 | Embedding service unavailable | Error from adapter | Keyword results with a notice | Retry later | Knowledge |
+| Processing of a document stops halfway | No progress for 10 minutes | Shown as failed; none of it is searchable | The owner tries again; an older attempt that wakes up can save nothing | Knowledge |
 | Intake batch retried | Repeated batch ID | Same success reply to the app | None needed | Intake |
 | Real app floods logs | Limit for a minute, a day (50,000 logs) or the space of one app (about 200 MB) | 429 or 413 to the app; warning on Integrations, because failures in refused logs go unnoticed | App slows down; the owner keeps logs for fewer days | Intake |
 | OpsPilot is unreachable for an app | Timeout or refused connection in the app | Nothing in the app. `examples/send-logs` keeps the newest 1,000 logs, counts the others and tries again | Sends the same batch ID again, which is stored once | Connected app |

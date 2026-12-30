@@ -3,10 +3,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import shared from "@/components/incidents/incidents.module.css";
 import { Loading } from "@/components/incidents/loading";
+import { OwnDocuments } from "@/components/knowledge/own-documents";
 import { Panel } from "@/components/ui/panel";
 import { requirePageSession, type Session } from "@/server/auth/session";
 import { ProblemError } from "@/server/http/problem";
-import { readLibrary } from "@/server/knowledge/documents";
+import { listDocuments, readLibrary } from "@/server/knowledge/documents";
 import { MAX_SEARCH_LENGTH, searchKnowledge } from "@/server/knowledge/search";
 import styles from "./knowledge.module.css";
 import { ClearSearch, SearchForm } from "./search-form";
@@ -38,6 +39,9 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
             <Link key={example} href={`/knowledge?${new URLSearchParams({ q: example })}`} prefetch={false}>{example}</Link>
           ))}
         </p>
+      )}
+      {session.role === "owner" && (
+        <Suspense fallback={<Loading what="your documents" />}><Own workspaceId={session.workspaceId} /></Suspense>
       )}
       <Suspense fallback={<Loading what="the library" />}><Library /></Suspense>
     </div>
@@ -82,6 +86,10 @@ async function Results({ session, text }: { session: Session; text: string }) {
       )}
     </Panel>
   );
+}
+
+async function Own({ workspaceId }: { workspaceId: string }) {
+  return <OwnDocuments loaded={(await listDocuments(workspaceId)).filter(({ library }) => !library)} />;
 }
 
 async function Library() {

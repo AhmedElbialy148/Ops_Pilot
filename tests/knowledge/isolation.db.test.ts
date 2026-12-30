@@ -61,7 +61,7 @@ it("lists the library and one's own documents only", async () => {
   current.browser = a.browser;
   const own = await documents();
   expect(own.filter(({ library }) => !library)).toEqual([
-    { id: theirs, title: "Private notes", library: false, status: "ready", createdAt: expect.any(String) },
+    { id: theirs, title: "Private notes", library: false, fileName: "notes.md", status: "ready", failure: null, createdAt: expect.any(String) },
   ]);
   expect(own).toHaveLength(seen.length + 1);
 });

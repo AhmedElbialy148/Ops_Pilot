@@ -2,8 +2,8 @@
 
 OpsPilot spots failures in application logs and helps you find the cause. It is in development.
 
-- **Works today:** private demo workspaces, a simulated shop you can break, automatic detection from its logs, an AI investigation that you can watch live and that links every claim to its evidence, follow-up questions, a record of how each investigation worked, tickets that are created only after a person approves them (as a table or a board), incident reports to download, a searchable runbook library, and incidents from the logs of your own apps.
-- **Planned:** AI investigations of your own apps, uploaded documents and automatic deletion of demo workspaces.
+- **Works today:** private demo workspaces, a simulated shop you can break, automatic detection from its logs, an AI investigation that you can watch live and that links every claim to its evidence, follow-up questions, a record of how each investigation worked, tickets that are created only after a person approves them (as a table or a board), incident reports to download, a searchable runbook library that takes your own Markdown and PDF files, and incidents and AI investigations from the logs of your own apps.
+- **Planned:** automatic deletion of demo workspaces.
 
 The [roadmap](planning/ROADMAP.md) has the details. Built with Next.js and Supabase as a single deployment; the investigation runs on LangGraph.js.
 

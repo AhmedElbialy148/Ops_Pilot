@@ -9,6 +9,8 @@ const config: NextConfig = {
   serverExternalPackages: [
     "pg", "@langchain/core", "@langchain/google", "@langchain/langgraph", "@langchain/langgraph-checkpoint-postgres",
   ],
+  // A thread loads these by their path, so the bundler does not see that they are needed.
+  outputFileTracingIncludes: { "/api/documents/**": ["./src/server/knowledge/read-pdf.mjs", "./node_modules/unpdf/**"] },
   turbopack: { root: import.meta.dirname },
 };
 

@@ -4,9 +4,10 @@ import { Pool, type PoolClient } from "pg";
 import { env } from "./env";
 
 /** Auth administration and file storage. Bypasses row-level security. */
-export function adminClient() {
+export function adminClient(timeoutMs?: number) {
   return createClient(env.supabaseUrl(), env.secretKey(), {
     auth: { persistSession: false, autoRefreshToken: false },
+    ...(timeoutMs && { global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(timeoutMs) }) } }),
   });
 }
 

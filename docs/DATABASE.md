@@ -152,6 +152,8 @@ erDiagram
         uuid id PK
         uuid workspace_id FK
         text status
+        int attempt
+        text failure
     }
     PASSAGE {
         uuid id PK
@@ -183,7 +185,7 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Finding | position per run | workspace | Agent | No | Component and cause category come from fixed lists. Qualifier: well_supported, plausible, weak |
 | Approval | run | workspace | Agent creates; a person decides | Decision only, once | Holds the exact title and body and their SHA-256 hash. Status: pending, approved, denied, expired, cancelled. A person and a time are saved for approved and denied only, and a denial has a reason. `expires_at` is 24 hours after it was made. Expiry is applied when the approval is read or decided, and by the hourly job |
 | Ticket | approval; number per workspace | workspace | `private.create_ticket` creates; members edit | Yes | Title and body are copied from the approval. Status: open, in_progress, done. `position` orders each column, then `id`; a new ticket goes to the end of open. `version` goes up with each edit, and so also counts them for the limits on changes |
-| Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried |
+| Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried. `attempt` goes up with each retry, and only the latest attempt may save anything. `failure` is a code. The file is in the private storage bucket `documents` as `<workspace ID>/<document ID>`. The row is made before the file and deleted before it, so a file without a row is left over and can be removed |
 | Audit event | — | workspace | All modules | No | Sign-ins, decisions, and projects created, changed, given or denied a key, and deleted. `subject_id` is what it was about, such as an approval. AI use of a project is recorded as `ai_use_on:<provider>` and `ai_use_off`, in the transaction that changes it. It counts as on only when `projects.ai_allowed` is true and `ai_consent_provider` is the provider used now. Denied tools are recorded as tool calls |
 | Guest creation attempt | — | — | Auth | No | Keyed hash of the visitor's address and a time, for the hourly limit |
 | Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces, as `usage_counters.guest_runs`. The per-workspace limits are lifetime counts on the workspace and are deleted with it. A run that failed because of the AI provider is taken off the workspace's count, once, but not off the day's |
@@ -267,6 +269,7 @@ Concurrency timeline for I-08:
 | Real project | Hard, by the owner | Until deleted | Logs, counts, incidents, investigations, approvals, tickets, checkpoints. Entries in the audit events remain | As above |
 | Approvals and tickets | Hard, with their incident | As long as the incident | A deleted approval takes its ticket with it | ID of the person who decided; possible in the text of a reason |
 | Guest creation attempts | Hard | 1 hour; older rows are deleted on each new attempt and by the hourly job from T-018 | None | Keyed hash of a network address |
+| Uploaded documents | Hard, by the owner | Until deleted | Passages cascade; the file is deleted right after. Evidence snapshots remain | Possible in the text; it is not masked |
 | Usage counters | None | Kept; one small row per day | None | None |
 
 Supabase backups and AI provider copies are outside this deletion path. The Integrations screen says so before AI use is turned on.
