@@ -17,7 +17,8 @@
     "test": "vitest run --project unit",
     "test:db": "vitest run --project db --maxWorkers=6",
     "test:e2e": "playwright test",
-    "perf": "vitest run --project perf"
+    "perf": "vitest run --project perf",
+    "eval": "node scripts/eval.mjs"
   },
   "dependencies": {
     "@langchain/core": "1.5.7",
