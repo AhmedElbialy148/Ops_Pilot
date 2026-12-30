@@ -21,13 +21,23 @@ export async function alone(work: (client: pg.Client) => Promise<unknown>): Prom
 export const hourly = () => alone((client) => client.query("call private.run_hourly_jobs()"));
 
 /**
+ * Changes a table that other tests are using. While such a change waits for its lock, everything else that needs the table
+ * waits behind it, so it gives up quickly and tries again. Both statements are sent as one, which is one transaction.
+ */
+const change = (sql: string) =>
+  until(() => pool().query(`select set_config('lock_timeout', '50ms', true); ${sql}`).then(() => true, async (error: { code?: string }) => {
+    if (error.code !== "55P03") throw error;
+    return false;
+  }), 50_000);
+
+/**
  * The hourly job works on the whole database, where other test files have expired guests of their own at the same time.
  * Until the returned function is called, the job fails to delete any guest that is not given to `mine`, and so leaves it
  * as it was. Everything else that deletes a workspace still works.
  */
 export async function onlyMine() {
   const remove = async () => {
-    await pool().query("drop trigger if exists test_spares_others on public.workspaces");
+    await change("drop trigger if exists test_spares_others on public.workspaces");
     await pool().query("drop function if exists private.test_spares_others()");
     await pool().query("drop table if exists private.test_mine");
   };
@@ -44,7 +54,7 @@ export async function onlyMine() {
        end if;
        return old;
      end $$`);
-  await pool().query("create trigger test_spares_others before delete on public.workspaces for each row execute function private.test_spares_others()");
+  await change("create trigger test_spares_others before delete on public.workspaces for each row execute function private.test_spares_others()");
   return {
     mine: async ({ workspaceId }: Pick<Guest, "workspaceId">) => void (await pool().query("insert into private.test_mine values ($1)", [workspaceId])),
     remove,
