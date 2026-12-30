@@ -1,6 +1,6 @@
 # Data model — OpsPilot
 
-Status: partly built. Engine: Supabase Postgres with `pgvector`. ORM: none; SQL migrations in `supabase/migrations`. Last changed: 2026-12-28.
+Status: partly built. Engine: Supabase Postgres with `pgvector`. ORM: none; SQL migrations in `supabase/migrations`. Last changed: 2026-12-30.
 Source requirements: [PRD.md](PRD.md). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). Volume assumptions: A-01, A-02 and A-07 in [DISCOVERY.md](DISCOVERY.md).
 
 ## Entities and relationships
@@ -169,7 +169,7 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 
 | Entity | Business key | Tenant scope | Owner (who creates or deletes) | Mutable after creation? | Notes |
 |---|---|---|---|---|---|
-| Workspace | — | itself | Auth creates; cleanup deletes guests | No | `kind`: guest, owner. Guests have `expires_at` |
+| Workspace | — | itself | Auth creates; the hourly job deletes guests | No | `kind`: guest, owner. Guests have `expires_at` |
 | Project | name per workspace | workspace | Auth seeds the demo shop; owner creates real ones | Yes | `kind`: demo, real. Holds the detection threshold (1–1,000) and window (1–60 minutes). Only a real project can have a key: its SHA-256 hash, its first 12 characters to recognise it, and when it was made |
 | Log event, change event | batch ID per project | workspace | Intake | No | Redacted before insert |
 | Intake day | project and day (UTC) | workspace | Intake | Counts only | Logs, errors, changes and an estimate of their space, for the limits of a connected app and the Integrations screen. Kept for 31 days |
@@ -185,7 +185,7 @@ Key takeaway: a ticket can exist only through one approval, and findings and ans
 | Finding | position per run | workspace | Agent | No | Component and cause category come from fixed lists. Qualifier: well_supported, plausible, weak |
 | Approval | run | workspace | Agent creates; a person decides | Decision only, once | Holds the exact title and body and their SHA-256 hash. Status: pending, approved, denied, expired, cancelled. A person and a time are saved for approved and denied only, and a denial has a reason. `expires_at` is 24 hours after it was made. Expiry is applied when the approval is read or decided, and by the hourly job |
 | Ticket | approval; number per workspace | workspace | `private.create_ticket` creates; members edit | Yes | Title and body are copied from the approval. Status: open, in_progress, done. `position` orders each column, then `id`; a new ticket goes to the end of open. `version` goes up with each edit, and so also counts them for the limits on changes |
-| Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried. `attempt` goes up with each retry, and only the latest attempt may save anything. `failure` is a code. The file is in the private storage bucket `documents` as `<workspace ID>/<document ID>`. The row is made before the file and deleted before it, so a file without a row is left over and can be removed |
+| Document | file name, for the library | workspace, or none for the shared sample library. A generated `scope` ties each passage to a document of the same reach | Seed or owner | Status | Status: processing, ready, failed. Records its last progress time, so processing that stopped for 10 minutes is shown as failed and can be retried. `attempt` goes up with each retry, and only the latest attempt may save anything. `failure` is a code. The file is in the private storage bucket `documents` as `<workspace ID>/<document ID>`. The row is made before the file and deleted before it, so a file without a row is left over. The owner's next upload or deletion removes it |
 | Audit event | — | workspace | All modules | No | Sign-ins, decisions, and projects created, changed, given or denied a key, and deleted. `subject_id` is what it was about, such as an approval. AI use of a project is recorded as `ai_use_on:<provider>` and `ai_use_off`, in the transaction that changes it. It counts as on only when `projects.ai_allowed` is true and `ai_consent_provider` is the provider used now. Denied tools are recorded as tool calls |
 | Guest creation attempt | — | — | Auth | No | Keyed hash of the visitor's address and a time, for the hourly limit |
 | Usage counter | day (UTC) | — | Runs | Count only | Guest runs across all workspaces, as `usage_counters.guest_runs`. The per-workspace limits are lifetime counts on the workspace and are deleted with it. A run that failed because of the AI provider is taken off the workspace's count, once, but not off the day's |
@@ -232,9 +232,16 @@ Starting a run locks the workspace for update first, then the project and the in
 
 Ticket numbers are taken under an advisory lock for the workspace (`ticket_number:<workspace>`), after the approval was locked. Whatever changes the `position` of tickets should take the same lock.
 
-`private.close_abandoned_runs()` is a procedure, so that each run is closed in a transaction of its own. Call it outside a transaction. T-018 schedules it.
+`private.run_hourly_jobs()` is what `pg_cron` calls every hour, at minute 7. It is a procedure, so that each item has a transaction of its own; call it outside a transaction. An item that fails is reported as a warning, stays as it was, and is tried again in the next hour. To add work, replace `run_hourly_jobs`; the schedule stays. Hosted Supabase stops the whole job after about 2 minutes, so its parts have an order and time limits:
 
-`private.run_hourly_jobs()` is what `pg_cron` calls every hour, at minute 7. It is a procedure too, and calls `private.delete_expired_data()`, which deletes at most 5,000 rows in each transaction and skips rows that are locked, so that it never holds up intake. T-018 adds its work by replacing `run_hourly_jobs`; the schedule stays.
+| Part | Starts nothing new after | What it does |
+|---|---|---|
+| `close_abandoned_runs` | 30 seconds | Ends each run that nobody continues, through `close_if_abandoned` |
+| `delete_expired_guests` | 50 seconds | Deletes each guest whose time is up, through `delete_expired_guest` |
+| `delete_guest_leftovers` | 10 seconds | Deletes guest creation attempts, and anonymous users without a workspace, that are older than 1 hour |
+| `delete_expired_data` | — | Deletes expired logs, changes and batch IDs, at most 5,000 rows in each transaction. Skips rows that are locked, so it never holds up intake |
+
+`private.delete_expired_guest` locks the workspace (for update) and only then decides, by `kind`, `expires_at` and the database's clock, whether it may be deleted. Writes under way hold a shared lock on the workspace, so they finish first, and later ones find nothing: a server that still works on a run stops. Then it takes the advisory locks of tickets and event streams, as deleting a project does. Checkpoints, rows and the anonymous user are deleted in one transaction. It waits at most 5 seconds for a lock.
 
 Concurrency timeline for I-08:
 
@@ -262,13 +269,14 @@ Concurrency timeline for I-08:
 
 | Entity | Delete type | Retention | Dependents on delete | Personal data fields |
 |---|---|---|---|---|
-| Guest workspace | Hard | 24 hours (D-07); the hourly job deletes it soon after | All rows cascade. Agent checkpoints and the anonymous user are deleted by the same job | Anonymous user ID |
+| Guest workspace | Hard | 24 hours (D-07); the hourly job deletes it soon after | All rows cascade. Agent checkpoints and the anonymous user are deleted in the same transaction. A guest who added an email keeps the account, without a workspace | Anonymous user ID |
 | Demo logs in the owner workspace | Hard | 7 days by time of arrival, by the hourly job. Changes and batch IDs stay | Evidence snapshots remain | None |
 | Real app logs and changes | Hard | Chosen per project, 1–30 days by time of arrival (D-17), by the hourly job | Evidence snapshots remain until the incident or project is deleted | Possible in log text; recognised secrets are masked |
 | Intake batch IDs | Hard | Real projects: 7 days, longer than any client retries. Guests: until the workspace is deleted, because they count towards the failure limit | None | None |
 | Real project | Hard, by the owner | Until deleted | Logs, counts, incidents, investigations, approvals, tickets, checkpoints. Entries in the audit events remain | As above |
 | Approvals and tickets | Hard, with their incident | As long as the incident | A deleted approval takes its ticket with it | ID of the person who decided; possible in the text of a reason |
-| Guest creation attempts | Hard | 1 hour; older rows are deleted on each new attempt and by the hourly job from T-018 | None | Keyed hash of a network address |
+| Guest creation attempts | Hard | 1 hour; older rows are deleted on each new attempt and by the hourly job | None | Keyed hash of a network address |
+| Anonymous users without a workspace, left when entering the demo failed | Hard | 1 hour, by the hourly job | Sessions, tokens and identities | Anonymous user ID |
 | Uploaded documents | Hard, by the owner | Until deleted | Passages cascade; the file is deleted right after. Evidence snapshots remain | Possible in the text; it is not masked |
 | Usage counters | None | Kept; one small row per day | None | None |
 
@@ -278,7 +286,7 @@ Supabase backups and AI provider copies are outside this deletion path. The Inte
 
 New database, so each task adds forward-only migrations. All of them share the `db-migrations` resource and run one at a time. After PH-05 launches, each change must stay compatible with the previous app version.
 
-Last reversible step: before the cleanup job is enabled (T-018). After that, deleted guest data cannot be recovered, which is intended.
+Last reversible step: before `20261230120000_guest_cleanup.sql` is applied where the hourly job is active. After that, deleted guest data cannot be recovered, which is intended.
 
 ## Open decisions
 

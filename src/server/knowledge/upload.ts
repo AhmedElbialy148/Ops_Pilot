@@ -5,7 +5,7 @@ import type { Session } from "@/server/auth/session";
 import { pool, transaction } from "@/server/db/privileged";
 import { describe, ProblemError } from "@/server/http/problem";
 import { parse } from "@/server/http/validate";
-import { deleteFile, saveFile } from "@/server/storage/documents";
+import { deleteFile, deleteFiles, listFiles, saveFile } from "@/server/storage/documents";
 import { readDocument, STALLED, type DocumentItem } from "./documents";
 import type { Attempt } from "./process";
 import { kindOf } from "./read-file";
@@ -57,6 +57,7 @@ export async function uploadDocument({ workspaceId }: Owner, request: Request): 
     await removeFile(document);
     throw notFound();
   }
+  await removeLeftFiles(workspaceId);
   return { document: item, attempt: { ...document, attempt: 1 } };
 }
 
@@ -85,9 +86,26 @@ export async function deleteDocument({ workspaceId }: Owner, id: string): Promis
   if (!rowCount) throw notFound();
   // Last: a file without a row is out of reach, but a searchable document without its file would be wrong.
   await removeFile({ workspaceId, id });
+  await removeLeftFiles(workspaceId);
 }
 
-/** A file that stays behind has no row any more, which is how a cleanup can recognise it. */
+/**
+ * Removes the files whose deletion failed earlier: they have no row any more. The files are listed before the rows are
+ * read, because the row of an upload is made before its file. The other way round, a new file could look left over.
+ * Never fails: the next upload or deletion tries again.
+ */
+async function removeLeftFiles(workspaceId: string) {
+  try {
+    const stored = await listFiles(workspaceId);
+    const { rows } = await pool().query("select id from public.documents where workspace_id = $1", [workspaceId]);
+    const left = stored.filter((name) => z.guid().safeParse(name).success && !rows.some(({ id }) => id === name));
+    if (left.length) await deleteFiles(workspaceId, left);
+  } catch (error) {
+    console.error(JSON.stringify({ level: "error", event: "left_files_not_removed", error: describe(error) }));
+  }
+}
+
+/** A file that stays behind has no row any more, which is how removeLeftFiles() recognises it. */
 async function removeFile(document: { workspaceId: string; id: string }) {
   await deleteFile(document).catch((error: unknown) => {
     console.error(JSON.stringify({ level: "error", event: "document_file_left", document: document.id, error: describe(error) }));

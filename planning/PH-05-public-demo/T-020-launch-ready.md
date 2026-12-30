@@ -26,6 +26,7 @@ flowchart TD
 ```
 
 ## Why it waits
+- PH-04's exit check, with a real app of the owner. The board does not check this.
 - T-011: the trace screen that the guided path visits.
 - T-013: the ticket views at the end of the journey.
 - T-014: the exported report shown in the README.

@@ -127,7 +127,7 @@ test("a visitor enters the demo by keyboard and sees when it ends", async ({ pag
   const session = await (await page.request.get("/api/session")).json();
   const end = page.getByText(/^Demo ends/).locator("time");
   await expect(end).toHaveAttribute("datetime", session.expiresAt);
-  await expect(end).toHaveText(/UTC$/);
+  await expect(end).toHaveText(/^23 h 5\d min$/);
   await expect(page.getByText("Integrations")).toHaveCount(0);
   expect(await page.content()).not.toContain("Integrations");
   await expectUsable(page);

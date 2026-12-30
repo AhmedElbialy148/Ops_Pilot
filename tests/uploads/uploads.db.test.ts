@@ -276,6 +276,7 @@ describe("processing that stops halfway", () => {
 });
 
 describe("the file store", () => {
+  const filesOf = async (member: Guest) => (await storedFor(member.workspaceId)).files;
   /** Lets requests to Supabase Storage with this method fail. */
   function brokenStore(method: string) {
     const real = globalThis.fetch;
@@ -303,6 +304,69 @@ describe("the file store", () => {
     expect(documents.map((row) => row.id)).not.toContain(id);
     expect(files).toContain(id);
     expect(await documentsOf(me).search("gecko")).toEqual([]);
+  });
+
+  it("loses a file that was left behind at the next upload or deletion, and no other", async () => {
+    const [mine, other] = [await owner(), await owner()];
+    const kept = await added(mine, "kept.md", "## Kept\n\nkept");
+    const theirs = await added(other, "theirs.md", "## Theirs\n\ntheirs");
+    /** Deletes a document whose file stays behind, in both workspaces. */
+    const leave = async () => {
+      const ids = [(await added(mine, "a.md", "## A\n\na")).id, (await added(other, "a.md", "## A\n\na")).id];
+      brokenStore("DELETE");
+      expect((await documentsOf(mine).remove(ids[0]!)).status).toBe(204);
+      expect((await documentsOf(other).remove(ids[1]!)).status).toBe(204);
+      vi.restoreAllMocks();
+      expect(await filesOf(mine)).toContain(ids[0]);
+      return ids as [string, string];
+    };
+    const [first, theirFirst] = await leave();
+    const { id: uploaded } = await added(mine, "b.md", "## B\n\nb");
+    expect(await filesOf(mine)).toEqual([kept.id, uploaded].sort());
+    expect(await filesOf(other)).toEqual([theirs.id, theirFirst].sort());
+    expect(first).not.toBe(theirFirst);
+
+    await pool().query("delete from public.documents where id = $1", [uploaded]);
+    expect((await documentsOf(mine).remove(kept.id)).status).toBe(204);
+    expect(await filesOf(mine)).toEqual([]);
+    // Every file that has a row still opens.
+    await documentsOf(other).remove(theirs.id);
+    expect(await filesOf(other)).toEqual([]);
+  });
+
+  it("keeps a file that is uploaded while another request looks for left ones", async () => {
+    const mine = await owner();
+    const { id: old } = await added(mine, "old.md", "## Old\n\nold");
+    // Another upload stores its file just after the list was read, and one just before.
+    const real = globalThis.fetch;
+    const uploads: string[] = [];
+    let busy = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (busy || !String(input instanceof Request ? input.url : input).includes("/object/list/")) return real(input, init);
+      busy = true;
+      const upload = async () => uploads.push((await (await documentsOf(mine).upload("new.md", MARKDOWN)).json()).id);
+      await upload();
+      const reply = await real(input, init);
+      await upload();
+      return reply;
+    });
+    expect((await documentsOf(mine).remove(old)).status).toBe(204);
+    vi.restoreAllMocks();
+    expect(uploads).toHaveLength(2);
+    expect(await filesOf(mine)).toEqual(uploads.sort());
+    for (const id of uploads) await documentsOf(mine).remove(id);
+  });
+
+  it("failing while left files are removed does not fail the request", async () => {
+    const mine = await owner();
+    const real = globalThis.fetch;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      String(input instanceof Request ? input.url : input).includes("/object/list/") ? Promise.reject(new Error("down")) : real(input, init));
+    const { id, status } = await added(mine, "a.md", "## A\n\na");
+    expect(status).toBe("ready");
+    expect((await documentsOf(mine).remove(id)).status).toBe(204);
+    expect(logged.mock.calls.map(([line]) => JSON.parse(String(line)).event)).toEqual(["left_files_not_removed", "left_files_not_removed"]);
   });
 
   it("without the file, a retry says so", async () => {

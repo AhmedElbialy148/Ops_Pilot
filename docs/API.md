@@ -1,6 +1,6 @@
 # API contract — OpsPilot
 
-Status: session, demo shop, incident, run, question, approval, ticket, report, knowledge search, document, project and intake operations are built; the rest is planned. Last changed: 2026-12-28. Source requirements: [PRD.md](PRD.md).
+Status: session, demo shop, incident, run, question, approval, ticket, report, knowledge search, document, project and intake operations are built; the rest is planned. Last changed: 2026-12-30. Source requirements: [PRD.md](PRD.md).
 Machine-readable schema: none; this file is the contract. Request and response schemas are shared TypeScript code from T-001 onwards.
 
 ## Conventions
@@ -46,9 +46,9 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | update-ticket | R-10 | `PATCH /api/tickets/{id}` | member | own workspace | 200 | 404, 409, 422, 429 | Title, body, status or position |
 | search-knowledge | R-11, R-14 | `GET /api/knowledge/search?q=` | member | shared library and own documents | 200, with `degraded` when keyword-only | 422 | May call the embedding provider; counted for guests |
 | list-documents | R-11 | `GET /api/documents` | member | shared library and own documents | 200 | — | None |
-| upload-document | R-11 | `POST /api/documents` | owner | own workspace | 202 | 403, 413, 422, 429, 503 | File stored, processing starts |
+| upload-document | R-11 | `POST /api/documents` | owner | own workspace | 202 | 403, 413, 422, 429, 503 | File stored, processing starts; files left over from a failed deletion are removed |
 | retry-document | R-11 | `POST /api/documents/{id}/retry` | owner | own documents that failed, or have made no progress for 10 minutes | 202 | 403, 404, 409 | Processing starts again |
-| delete-document | R-11 | `DELETE /api/documents/{id}` | owner | own documents | 204 | 403, 404 | File and passages deleted; saved evidence snippets remain |
+| delete-document | R-11 | `DELETE /api/documents/{id}` | owner | own documents | 204 | 403, 404 | File and passages deleted, and files left over from a failed deletion; saved evidence snippets remain |
 | report | R-12 | `GET /api/incidents/{id}/report.md` | member | own workspace | 200 | 404, 409 | None |
 | list-projects | R-13 | `GET /api/projects` | owner | own workspace | 200 | 403 | None |
 | create-project | R-13 | `POST /api/projects` | owner | own workspace | 201 | 403, 422 | Project; key returned once |

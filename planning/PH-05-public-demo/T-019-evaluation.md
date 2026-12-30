@@ -1,17 +1,17 @@
 ---
 id: T-019
 title: Quality is measured on labelled incidents
-status: pending
+status: assigned
 kind: feature
 requirements: ["R-16"]
 depends_on: ["T-012"]
 reads: ["docs/PRD.md","src/server/agent","src/server/demo-shop"]
-writes: ["evals","scripts/eval.mjs","docs/evaluation","tests/evals","package.json","package-lock.json"]
+writes: ["evals","scripts/eval.mjs","docs/evaluation","tests/evals","package.json","package-lock.json","vitest.config.ts","tsconfig.json","eslint.config.mjs"]
 resources: ["ai-quota","lockfile"]
-owner: null
-attempt: 0
+owner: impl-T-019-a1
+attempt: 1
 budget: 3
-base: null
+base: 6741b3c
 ---
 # T-019 — Quality is measured on labelled incidents
 
@@ -40,3 +40,4 @@ flowchart TD
 Revert the commit. Results files are kept as history.
 
 ## Evidence
+- Note: 2026-12-30 claimed by impl-T-019-a1 at @6741b3c (attempt 1/3) by coord-20261227-1317-afe9

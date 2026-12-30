@@ -2,18 +2,16 @@ import type { ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { Brand } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
-import type { Role } from "@/server/auth/session";
+import { describeSession, type Session } from "@/server/auth/session";
 import { NAV } from "./nav";
 import { CurrentScreen, NavList } from "./nav-list";
 import styles from "./shell.module.css";
+import { TimeLeft } from "./time-left";
 
-const expiryFormat = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC",
-});
+type Props = { session: Session; children: ReactNode };
 
-type Props = { role: Role; expiresAt: Date | null; children: ReactNode };
-
-export function Shell({ role, expiresAt, children }: Props) {
+export function Shell({ session, children }: Props) {
+  const { role, expiresAt, runsLeft } = describeSession(session);
   // Filtered here, on the server, so a guest's page does not contain owner items at all.
   const items = NAV.filter((item) => !item.ownerOnly || role === "owner");
   return (
@@ -30,9 +28,9 @@ export function Shell({ role, expiresAt, children }: Props) {
         <div className={styles.topbar}>
           <p>Workspace / <CurrentScreen items={items} /></p>
           <div className={styles.account}>
-            {expiresAt && (
-              <span>Demo ends <time dateTime={expiresAt.toISOString()}>{expiryFormat.format(expiresAt)} UTC</time></span>
-            )}
+            {runsLeft !== null && <span>{runsLeft} {runsLeft === 1 ? "run" : "runs"} left</span>}
+            {/* The key starts it again with the newer time after a refresh. */}
+            {expiresAt && session.msLeft !== null && <TimeLeft key={session.msLeft} endsAt={expiresAt.toISOString()} msLeft={session.msLeft} />}
             <form action={signOut}>
               <Button type="submit" variant="secondary">{role === "owner" ? "Sign out" : "Leave demo"}</Button>
             </form>

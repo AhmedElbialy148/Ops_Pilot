@@ -9,6 +9,6 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
     // error.tsx cannot catch a failure in its own layout. The page repeats this one, and error.tsx shows it.
     return children;
   }
-  const { role, expiresAt } = await requirePageSession();
-  return <Shell role={role} expiresAt={expiresAt}>{children}</Shell>;
+  const session = await requirePageSession();
+  return <Shell session={session}>{children}</Shell>;
 }

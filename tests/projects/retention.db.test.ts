@@ -12,7 +12,8 @@ vi.mock("next/server", async (original) => (await import("../runs/helpers")).ser
 
 afterAll(removeCreatedGuests);
 
-const hourly = () => pool().query("call private.run_hourly_jobs()");
+/** This part of the hourly job. tests/cleanup runs the whole job, which also deletes the expired guests of other tests. */
+const hourly = () => pool().query("call private.delete_expired_data()");
 const demoOf = async (member: Guest): Promise<string> =>
   (await pool().query("select id from public.projects where workspace_id = $1 and kind = 'demo'", [member.workspaceId])).rows[0].id;
 
@@ -120,13 +121,11 @@ describe("the hourly job", () => {
 });
 
 describe("the schedule", () => {
-  it("runs every hour, and pg_cron can run the job", async () => {
-    const { rows } = await pool().query("select schedule, command, active from cron.job where jobname = 'opspilot-hourly'");
-    expect(rows).toEqual([{ schedule: "7 * * * *", command: "call private.run_hourly_jobs()", active: true }]);
+  it("can be done by pg_cron, although each batch is committed", async () => {
     const app = await connected(await owner(), { logRetentionDays: 1 });
     await arrived(app.id, "1 hour", "2 days");
     const name = `test-${randomUUID()}`;
-    const { rows: [{ id }] } = await pool().query("select cron.schedule($1, '1 seconds', $2) as id", [name, rows[0].command]);
+    const { rows: [{ id }] } = await pool().query("select cron.schedule($1, '1 seconds', $2) as id", [name, "call private.delete_expired_data()"]);
     try {
       await until(async () => (await pool().query("select 1 from cron.job_run_details where jobid = $1 and status in ('succeeded', 'failed')", [id])).rowCount! > 0, 15_000);
     } finally {

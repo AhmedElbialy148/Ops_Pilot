@@ -16,6 +16,8 @@ export type Session = {
   role: Role;
   /** Null for the owner, whose workspace is permanent. */
   expiresAt: Date | null;
+  /** Until then, by the database's clock when the session was read. */
+  msLeft: number | null;
   runsUsed: number;
 };
 
@@ -37,7 +39,8 @@ async function verifiedUserId(): Promise<string | null> {
 /** Role and workspace come from the memberships table only, never from the token or the request. */
 export async function accessOf(userId: string): Promise<Access> {
   const { rows } = await pool().query(
-    `select m.workspace_id, m.role, w.expires_at, w.runs_used, coalesce(w.expires_at <= now(), false) as expired
+    `select m.workspace_id, m.role, w.expires_at, w.runs_used,
+            extract(epoch from w.expires_at - now())::float8 * 1000 as ms_left, coalesce(w.expires_at <= now(), false) as expired
      from public.memberships m join public.workspaces w on w.id = m.workspace_id
      where m.user_id = $1`,
     [userId],
@@ -52,6 +55,7 @@ export async function accessOf(userId: string): Promise<Access> {
       workspaceId: row.workspace_id,
       role: row.role,
       expiresAt: row.expires_at,
+      msLeft: row.ms_left,
       runsUsed: row.runs_used,
     },
   };

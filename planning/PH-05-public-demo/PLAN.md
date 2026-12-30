@@ -1,6 +1,6 @@
 ---
 phase: PH-05
-requires: ["PH-03","PH-04"]
+requires: ["PH-03"]
 exit: pending
 ---
 # PH-05 — The demo is ready for strangers
@@ -34,6 +34,7 @@ flowchart TD
 ~~~
 <!-- /dag -->
 
+- PH-04 is built and reviewed, but its exit check needs a real app that the owner chooses. T-018 and T-019 do not depend on that check, so since 2026-12-30 they may start before it. **T-020 may not start before PH-04's exit has passed.**
 - T-018 (deletion) and T-019 (measurement) are independent and join at T-020, which also needs the finished screens from earlier phases.
 
 ## Integration order

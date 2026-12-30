@@ -14,7 +14,7 @@ flowchart LR
   PH02 --> PH03["PH-03 Approved tickets (T-012 to T-014)"]
   PH02 --> PH04["PH-04 Real apps (T-015 to T-017)"]
   PH03 --> PH05["PH-05 Public demo (T-018 to T-020)"]
-  PH04 --> PH05
+  PH04 -. "exit check before T-020" .-> PH05
 ```
 
 Key takeaway: detection comes first, then trust in the agent. Tickets and real apps can then be done in either order before strangers are invited.
@@ -25,7 +25,7 @@ Key takeaway: detection comes first, then trust in the agent. Tickets and real a
 | PH-02 | An investigation survives a restart and every claim is cited | Everything later relies on trustworthy findings | PH-01 | [PLAN](PH-02-cited-investigation/PLAN.md) |
 | PH-03 | An approval creates one ticket; a report is exported | First time the agent's output creates something | PH-02 | [PLAN](PH-03-approved-tickets/PLAN.md) |
 | PH-04 | A deliberate failure in a real app opens an incident | Opens a public endpoint and handles real data | PH-02 | [PLAN](PH-04-real-apps/PLAN.md) |
-| PH-05 | A stranger completes the demo; expired data is deleted | Irreversible deletion, cost and abuse | PH-03, PH-04 | [PLAN](PH-05-public-demo/PLAN.md) |
+| PH-05 | A stranger completes the demo; expired data is deleted | Irreversible deletion, cost and abuse | PH-03; PH-04's exit before T-020 | [PLAN](PH-05-public-demo/PLAN.md) |
 
 ## Decisions that shape the plan
 

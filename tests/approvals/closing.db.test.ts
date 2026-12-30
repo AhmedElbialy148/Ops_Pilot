@@ -9,7 +9,7 @@ import {
 vi.mock("next/headers", async () => (await import("../runs/helpers")).headersMock());
 vi.mock("next/server", async (original) => (await import("../runs/helpers")).serverMock(original as () => Promise<object>));
 
-// What the hourly job will call (T-018).
+// What the hourly job calls.
 const close = () => pool().query("call private.close_abandoned_runs()");
 const silentFor = (runId: string, time: string) =>
   pool().query("update public.runs set progress_at = clock_timestamp() - $2::interval where id = $1", [runId, time]);
@@ -62,9 +62,33 @@ it("ends a proposal that nobody answered, and only then", async () => {
   expect(await savedStates(run.id)).toBe(0);
 });
 
+it("completes a run whose proposal was denied when nobody opens it for an hour, without a ticket", async () => {
+  const member = await owner();
+  const run = await proposed(member);
+  await decided(member, run.id, "deny");
+  await silentFor(run.id, "59 minutes");
+  await close();
+  expect(await stored(run.id)).toMatchObject({ status: "running" });
+  await silentFor(run.id, "61 minutes");
+  // Another server is at work.
+  await pool().query("update public.runs set lease_until = clock_timestamp() + interval '20 seconds' where id = $1", [run.id]);
+  await close();
+  expect(await stored(run.id)).toMatchObject({ status: "running" });
+  await pool().query("update public.runs set lease_until = null where id = $1", [run.id]);
+  await close();
+  expect(await stored(run.id)).toMatchObject({ status: "completed", failure: null, finished_at: expect.any(Date) });
+  expect(await lastEvent(run.id)).toEqual({ type: "run_status", data: { status: "completed" } });
+  expect(await ticketsOf(member)).toEqual([]);
+  expect(await savedStates(run.id)).toBe(0);
+  // With findings, all evidence and a denial, the page offers no new try.
+  expect(await readRun(member, run.id)).toMatchObject({ status: "completed", failure: null, partial: false, findings: [{}], proposal: { status: "denied", ticket: null } });
+});
+
 it("marks any other run without progress for 24 hours as failed, and keeps what it found", async () => {
   const run = await proposed(me, "product-images");
-  await decided(me, run.id, "deny");
+  // It was interrupted after it had saved its findings.
+  await pool().query("delete from public.approvals where run_id = $1", [run.id]);
+  await pool().query("update public.runs set status = 'running' where id = $1", [run.id]);
   const question = await asked(me, run.investigationId, "Why?");
   const idle = [await started(await owner(), "order-jobs"), question, run];
   for (const { id } of idle) await silentFor(id, "23 hours 59 minutes");
@@ -78,7 +102,7 @@ it("marks any other run without progress for 24 hours as failed, and keeps what 
     expect(await stored(id)).toMatchObject({ status: "failed", failure: "abandoned" });
     expect(await lastEvent(id)).toEqual({ type: "run_status", data: { status: "failed", failure } });
   }
-  expect(await readRun(me, run.id)).toMatchObject({ failure, findings: [{}], proposal: { status: "denied", ticket: null } });
+  expect(await readRun(me, run.id)).toMatchObject({ failure, findings: [{}], proposal: null });
 });
 
 it("goes on when one run cannot be closed", async () => {
