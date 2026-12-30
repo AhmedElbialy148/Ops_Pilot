@@ -176,3 +176,10 @@ it("masks attributes by name and by content, at any depth", () => {
     request: { headers: { Authorization: "[masked]", "Set-Cookie": "[masked]" }, urls: ["postgres://a:[masked]@c"] },
   });
 });
+
+it("masks a secret in the name of an attribute, and what stands under names such as dbPass", () => {
+  const key = join("op_", "live_", FAKE);
+  expect(maskJson({ [key]: 1, dbPass: "a", smtpPass: "b", bypass: "c", compass: "d" }))
+    .toEqual({ "[masked]": 1, dbPass: "[masked]", smtpPass: "[masked]", bypass: "c", compass: "d" });
+  expect(maskText("dbPass=hunter2 bypass=on")).toBe("dbPass=[masked] bypass=on");
+});

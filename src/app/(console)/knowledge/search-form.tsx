@@ -34,11 +34,14 @@ export function SearchForm({ text, maxLength }: { text: string; maxLength: numbe
       <label htmlFor={FIELD}>Search runbooks and past incidents</label>
       <div className={styles.field}>
         <input
-          id={FIELD} name="q" type="search" autoComplete="off" maxLength={maxLength}
+          id={FIELD} name="q" type="search" autoComplete="off" maxLength={maxLength} aria-describedby={`${FIELD}-note`}
           value={draft} onChange={(event) => setDraft(event.target.value)}
         />
         <Button type="submit" aria-disabled={pending}>{pending ? "Searching…" : "Search"}</Button>
       </div>
+      <p id={`${FIELD}-note`}>
+        To search by meaning, the text may be sent to Google, also when AI use is off for your apps. Do not enter secrets or personal data.
+      </p>
     </form>
   );
 }

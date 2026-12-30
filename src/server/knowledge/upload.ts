@@ -30,7 +30,7 @@ export async function uploadDocument({ workspaceId }: Owner, request: Request): 
   }
 
   // The row first: every file then has a row that names it, and a row without its file can only fail.
-  const title = path.parse(name).name;
+  const title = path.parse(name).name || name;
   const id = await transaction(async (db) => {
     // Locked, so that uploads at the same time cannot pass the limit together.
     await db.query("select 1 from public.workspaces where id = $1 for no key update", [workspaceId]);

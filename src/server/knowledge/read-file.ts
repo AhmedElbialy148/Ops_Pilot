@@ -47,8 +47,8 @@ export async function readPassages(bytes: Uint8Array, limitMs = READ_MS): Promis
 
 /** The text of each page. Works in a thread with its own limits and without this server's settings. */
 function readPdf(bytes: Uint8Array, limitMs: number): Promise<string[]> {
-  // Not a path that the bundler could follow: it would try to pack the file.
-  const file = path.join(process.cwd(), ...["src", "server", "knowledge", "read-pdf.mjs"]);
+  // Not for the bundler: it would add the whole repository to this function. next.config.ts names what is needed.
+  const file = path.join(/* turbopackIgnore: true */ process.cwd(), "src", "server", "knowledge", "read-pdf.mjs");
   const worker = new Worker(file, {
     workerData: { bytes, maxPages: MAX_PAGES, maxText: MAX_TEXT },
     env: {}, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: MEMORY_MB },

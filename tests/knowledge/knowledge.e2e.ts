@@ -39,6 +39,7 @@ test("a guest finds a runbook by keyboard, by meaning, without any AI key", asyn
   await openKnowledge(page);
   await expect(page.getByRole("navigation").getByRole("link", { name: "Knowledge" })).toHaveAttribute("aria-current", "page");
   expect(await library(page).count()).toBeGreaterThanOrEqual(8);
+  await expect(field(page)).toHaveAccessibleDescription(/the text may be sent to Google, also when AI use is off/);
   await expectUsable(page);
   await page.screenshot({ path: info.outputPath("knowledge.png"), fullPage: true });
 

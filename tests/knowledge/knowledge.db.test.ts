@@ -117,6 +117,12 @@ describe("when meaning is not available", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("does not send Google a secret that was typed", async () => {
+    const requests = fakeGoogle(() => embeddingReply());
+    await find("login password=hunter2 failed");
+    expect(JSON.parse(String(requests[0]!.init!.body)).content.parts[0].text).toBe("login password=[masked] failed");
+  });
+
   it.each([
     ["fails", () => new Response("", { status: 500 }), 2],
     ["refuses", () => new Response("", { status: 429 }), 1],

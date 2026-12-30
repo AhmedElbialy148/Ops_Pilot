@@ -143,13 +143,13 @@ curl -i "$OPSPILOT_URL/api/ingest/v1/changes" \
 
 ## What is stored, and what is masked
 
-OpsPilot stores what you send: time, level, service, message and attributes. Before that it replaces secrets that it recognises with `[masked]`, such as passwords, tokens, API keys, cookies, `Authorization` headers and private keys.
+OpsPilot stores what you send: time, level, service, message and attributes. In all of them it first replaces secrets that it recognises with `[masked]`, such as passwords, tokens, API keys, cookies, `Authorization` headers and private keys.
 
 It does **not** mask names, email addresses, network addresses, order numbers or other personal data, and it can miss a secret in an unusual form. So do not log what you would not want stored: no request bodies, no full addresses with query strings.
 
 ## Turn on AI use
 
-At first, nothing of a connected app is sent to an AI provider. Detection works without it. On an incident, OpsPilot says that AI use is off, and still shows the logs and changes around the failure.
+At first, OpsPilot sends nothing of a connected app to an AI provider. Detection works without it. The search on the **Knowledge** screen is separate: what you type there is sent to Google, so do not paste log lines that must not leave OpsPilot. On an incident, OpsPilot says that AI use is off, and still shows the logs and changes around the failure.
 
 To let the AI investigate this app, open **Integrations**, then **Turn on AI use** on the app's card. Read the notice, tick the box and confirm. It says:
 

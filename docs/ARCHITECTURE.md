@@ -85,7 +85,7 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 | Agent → tools | Model output (untrusted); typed tools | The run's workspace and project are fixed by the server; the model cannot supply them | Tool allowlist, argument schema, result size |
 | Uploaded file → OpsPilot | The owner's file (untrusted); the PDF reader | Owner session | Real size, type by content, and limits on pages, text and number. PDFs are read in a thread of their own, with limits on time and memory and without the server's settings |
 | Evidence → model | Logs, changes and documents (untrusted); model | — | Marked as quoted data. The safety guarantee comes from what the tools can do, not from the prompt |
-| OpsPilot → AI provider | OpsPilot; Google | Server-only key | Logs, changes and questions are redacted. Uploaded documents are sent as they are, and the upload form says so. Real projects are refused unless AI use is on (D-18) |
+| OpsPilot → AI provider | OpsPilot; Google | Server-only key | Logs, changes and questions are redacted. Uploaded documents are sent as they are, and the upload form says so. A search on the Knowledge screen sends what was typed, redacted, whatever the AI setting of a project, and the screen says so. Real projects are refused unless AI use is on (D-18) |
 
 ## How a run executes
 

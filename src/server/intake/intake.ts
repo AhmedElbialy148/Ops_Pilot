@@ -33,6 +33,9 @@ export type StoredBatch = {
   opened: string[];
 };
 
+/** Masking can make a name longer than the 100 characters that are stored. */
+const maskName = (service: string) => Array.from(maskText(service)).slice(0, 100).join("");
+
 /**
  * Checks a batch, masks secrets in it, stores it and applies the error rule, all or nothing.
  * The caller decides the project from a verified session or key, never from the batch.
@@ -45,11 +48,13 @@ export async function storeBatch(db: Db, projectId: string, input: unknown, send
 
   const maskedLogs = logs.map((log) => ({
     ...log,
+    service: maskName(log.service),
     message: maskText(log.message),
     attributes: maskJson(log.attributes ?? {}),
   }));
   const maskedChanges = changes.map((change) => ({
     ...change,
+    service: maskName(change.service),
     reference: maskText(change.reference),
     summary: maskText(change.summary),
     url: change.url && maskText(change.url),

@@ -70,6 +70,7 @@ describe("an upload", () => {
     expect(title).toBe("<img src=x onerror=alert(1)>");
     expect((await documentsOf(me).search("platypus"))[0]).toMatchObject({ location: "<script>alert(1)</script>", text: "platypus <b>bold</b>" });
     expect((await storedFor(me.workspaceId)).files).toContain(id);
+    expect(await added(me, "/", "## Odd\n\nwombat")).toMatchObject({ title: "/", status: "ready" });
   });
 });
 

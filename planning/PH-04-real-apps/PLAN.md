@@ -47,3 +47,4 @@ Expected:
 5. A secret deliberately written to one log is masked in OpsPilot.
 
 ## Exit evidence
+- Review: approved @2b605a6 — independent, 0 blocking; F-1 to F-5 and F-7 fixed @f287f01, F-6 moved to T-018 AC-11

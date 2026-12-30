@@ -302,6 +302,46 @@ describe("deleting a project", () => {
   }, 60_000);
 });
 
+describe("deleting a project", () => {
+  it("with thousands of incidents takes seconds", async () => {
+    const me = await owner();
+    const app = await connected(me);
+    await pool().query(
+      `insert into public.incidents (workspace_id, project_id, number, title, service, fingerprint, severity, status, error_threshold, window_minutes, opened_at)
+       select $1, $2, 100000 + n, 'Repeated errors', 'service-' || n, 'test-' || n, 'high', 'open', 10, 5, now() from generate_series(1, 15000) n`,
+      [me.workspaceId, app.id]);
+    const start = performance.now();
+    expect((await projectsOf(me).remove(app.id, { name: app.name })).status).toBe(204);
+    // Before there was an index for it, about 11 seconds, which is more than one statement may take.
+    expect(performance.now() - start).toBeLessThan(8_000);
+    expect(await countIn("incidents", "project_id", app.id)).toBe(0);
+  });
+
+  it("waits for a page that begins to follow one of its runs, and both succeed", async () => {
+    const me = await owner();
+    const run = await started(me);
+    const id = await turnReal(me);
+    await pool().query("insert into public.run_streams (workspace_id, run_id, expires_at) values ($1, $2, now() - interval '1 minute')", [me.workspaceId, run.id]);
+    const page = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await page.connect();
+    try {
+      // As takePlace() does it, stopped between its two writes.
+      await page.query("begin");
+      await page.query("select pg_advisory_xact_lock(hashtextextended('run_streams:' || $1, 0))", [me.workspaceId]);
+      await page.query("delete from public.run_streams where workspace_id = $1", [me.workspaceId]);
+      const removal = pool().query("select private.delete_project($1, $2) as gone", [me.workspaceId, id]);
+      const { rows: [{ pid }] } = await page.query("select pg_backend_pid() as pid");
+      await until(async () => (await pool().query("select 1 from pg_stat_activity where $1 = any (pg_blocking_pids(pid))", [pid])).rowCount === 1);
+      await page.query("insert into public.run_streams (workspace_id, run_id, expires_at) values ($1, $2, now() + interval '1 minute')", [me.workspaceId, run.id]);
+      await page.query("commit");
+      expect((await removal).rows).toEqual([{ gone: true }]);
+    } finally {
+      await page.end();
+    }
+    expect(await countIn("run_streams", "workspace_id", me.workspaceId)).toBe(0);
+  });
+});
+
 describe("deleting a project while its tickets are moved", () => {
   /** A real project with tickets in all columns, and tickets of the new demo shop between them. */
   async function board() {

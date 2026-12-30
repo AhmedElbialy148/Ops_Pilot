@@ -253,6 +253,16 @@ describe("a batch", () => {
     const { rows: [log] } = await pool().query("select message, attributes from public.log_events where project_id = $1", [app.id]);
     expect(log).toEqual({ message: "login password=[masked] { cookies: [masked] }", attributes: { "DB password": "[masked]" } });
   });
+
+  it("has secrets masked in the name of its service too, which still fits", async () => {
+    const secret = `password=x ${"a".repeat(89)}`;
+    expect((await ingest(app.newKey, batch(1, { service: secret }))).status).toBe(202);
+    expect((await ingest(app.newKey, { batchId: randomUUID(), changes: [change({ service: secret })] }, "changes")).status).toBe(202);
+    for (const table of ["log_events", "change_events"]) {
+      const { rows } = await pool().query(`select service from public.${table} where project_id = $1`, [app.id]);
+      expect(rows).toEqual([{ service: `password=[masked] ${"a".repeat(82)}` }]);
+    }
+  });
 });
 
 describe("60 requests a minute", () => {

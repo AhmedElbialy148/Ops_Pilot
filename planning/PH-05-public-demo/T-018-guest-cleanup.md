@@ -42,6 +42,7 @@ flowchart TD
 - [ ] AC-08 R-14 Guest creation attempts older than an hour are deleted by the job even when no new guest arrives. Anonymous users with no workspace, older than an hour, are deleted too. Check: `npm run test:db -- cleanup` (planned)
 - [ ] AC-09 R-09 Before the job is scheduled, the closing function completes a run whose proposal was denied and that stalled for an hour, without a ticket. It is not marked failed, and no new try is offered. Check: `npm run test:db -- closing` (planned)
 - [ ] AC-10 R-14 (negative) A stored file whose document row is gone, because its deletion failed, is removed the next time the owner uploads or deletes a document. A file that belongs to a row, or is still being uploaded, stays. SQL cannot delete stored files, so this is not part of the hourly job. Check: `npm run test:db -- uploads` (planned)
+- [ ] AC-11 R-14 (negative) A large backlog of expired logs does not keep guests from being deleted or abandoned runs from being closed, also when the database stops the job after its time limit (about 2 minutes on hosted Supabase, none locally). What was deleted before the limit stays deleted. The test sets a short limit. Check: `npm run test:db -- cleanup` (planned)
 
 ## Recovery
 Disable the scheduled job. Data already deleted cannot be restored, so AC-02 must pass before the job is enabled in production.

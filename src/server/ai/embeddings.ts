@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { maskText } from "@/server/intake/mask";
 
 /** Stored with each passage. Must match scripts/seed-library.mjs. */
 export const EMBEDDING_MODEL = "gemini-embedding-001";
@@ -28,8 +29,9 @@ const isRecorded = () => process.env.AI_MODE === "recorded";
 /** Whether asking makes sense at all. Check it before counting a guest's search. */
 export const canEmbed = () => isRecorded() || Boolean(process.env.GOOGLE_API_KEY);
 
-/** The meaning of a search text as numbers. Fails with an EmbeddingError within TOTAL_MS. */
-export async function embedQuery(text: string): Promise<number[]> {
+/** The meaning of a search text as numbers. Secrets that it contains are masked first. Fails with an EmbeddingError within TOTAL_MS. */
+export async function embedQuery(typed: string): Promise<number[]> {
+  const text = maskText(typed);
   if (isRecorded()) return recorded(text);
   const key = process.env.GOOGLE_API_KEY;
   if (!key) throw new EmbeddingError("no_key");

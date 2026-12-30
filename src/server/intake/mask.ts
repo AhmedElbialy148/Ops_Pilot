@@ -4,10 +4,11 @@ const MASK = "[masked]";
 
 /**
  * Names whose value is a secret. The name must end here: `accessToken` counts, `token_count` does not.
+ * Before `pass`, only the usual words count, because `compass` and `bypass` are no secrets.
  * `tokens` is also what AI apps call their usage, so a plain number after it stays.
  */
 const SECRET_NAME =
-  "(?:(?<![a-z])pass|passw(?:or)?ds?|pwd|passphrases?|passcodes?|secrets?|jwts?|token" +
+  "(?:(?:(?<![a-z])|(?<=db|database|sql|redis|mongo|smtp|mail|ftp|ssh|user|admin|root|auth|login|proxy|key|cert))pass|passw(?:or)?ds?|pwd|passphrases?|passcodes?|secrets?|jwts?|token" +
   "|tokens(?!\\\\?[\"']?\\s{0,5}(?:=>|[:=])\\s{0,5}[\\d.]{1,12}(?![^\\s,;&)}\\]]))" +
   "|(?:api|access|secret|private)[ _-]?keys?|credentials?)(?:[_-]?hash(?:es)?)?";
 
@@ -97,7 +98,7 @@ export function maskJson(value: unknown): unknown {
         return [key, inner.map(maskText)];
       }
       const secret = SECRET_KEY.test(key) || (namesSecret && VALUE_KEYS.test(key));
-      return [key, secret ? maskValue(inner) : maskJson(inner)];
+      return [maskText(key), secret ? maskValue(inner) : maskJson(inner)];
     }),
   );
 }
