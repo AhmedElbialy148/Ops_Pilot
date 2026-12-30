@@ -1,7 +1,7 @@
 ---
 phase: PH-04
 requires: ["PH-02"]
-exit: pending
+exit: passed
 ---
 # PH-04 — A real app's failure is detected and investigated
 
@@ -48,3 +48,5 @@ Expected:
 
 ## Exit evidence
 - Review: approved @85af9ea — independent, 0 blocking; F-1 to F-5 and F-7 fixed @f287f01, F-6 moved to T-018 AC-11
+- Exit: passed @27e794f — 2026-12-30, with the example app as a separate program, on the finished build and a local database: 7 days suggested and saved; one incident; AI off refused with the reason and no run; AI on finished with evidence of that app only; the old key got 401 and the app kept answering; a password in a log was masked. Unit 505, db 613, e2e 224 passed
+- Not exercised: a real app of the owner (D-19), a hosted OpsPilot, and Gemini with this app's logs. The recorded AI was used

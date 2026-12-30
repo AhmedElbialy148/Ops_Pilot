@@ -1,17 +1,18 @@
 ---
 id: T-021
 title: The agent says so when the evidence does not show the cause
-status: pending
+status: assigned
 kind: feature
 requirements: ["R-05","R-06","R-16"]
 depends_on: ["T-019"]
 reads: ["docs/PRD.md","docs/evaluation"]
 writes: ["src/server/agent","src/server/ai/recorded-chat.ts","src/components/investigation","src/server/reports","tests/agent","tests/investigation","tests/reports","evals","tests/evals","docs/evaluation","docs/ARCHITECTURE.md"]
 resources: ["ai-quota"]
-owner: null
-attempt: 0
+owner: impl-T-021-a1
+attempt: 1
 budget: 3
-base: null
+base: 27e794f
+
 ---
 # T-021 — The agent says so when the evidence does not show the cause
 
@@ -39,3 +40,4 @@ flowchart TD
 Revert the commit. Both results files are kept.
 
 ## Evidence
+- Note: 2026-12-30 claimed by impl-T-021-a1 at @27e794f (attempt 1/3) by coord-20261227-1317-afe9
