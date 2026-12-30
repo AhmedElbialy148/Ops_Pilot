@@ -2,7 +2,8 @@ import { costOf, PRICE_SOURCE, PRICES_READ, type Price } from "./prices";
 import type { Row, Summary } from "./score";
 
 export type Results = {
-  format: 1;
+  /** 2 since the summary has groups. Files of format 1 have only the first 24 incidents. */
+  format: 2;
   mode: "live" | "scripted";
   model: string;
   startedAt: string;
@@ -42,6 +43,8 @@ export function figures({ summary, cost }: Results): [string, string][] {
   const partly = least ? ` (${tokens!.callsWithoutUsage} of ${summary.modelCalls} calls reported nothing)` : "";
   return [
     ["Cause accuracy", share(summary.accuracy)],
+    ["Of the first 24", share(summary.groups.first.accuracy)],
+    ["Of those added later", share(summary.groups.added.accuracy)],
     ["Incidents with a known cause", share(summary.knownCause)],
     ["Incidents without enough evidence", share(summary.unknownCause)],
     ["Citation validity", citations.total ? `${citations.valid} of ${citations.total}` : "no citations"],
@@ -79,6 +82,11 @@ export function toMarkdown(results: Results): string {
         `([source](${PRICE_SOURCE}), read ${PRICES_READ}). On the free tier, nothing was charged. Embeddings are not included.` : ""),
     ...(live ? [`Requests to Google: ${count(requests.chat)} to the model and ${count(requests.embedding)} for embeddings, with those of incidents that had to start again.` +
       (requests.refusedEmbeddings ? ` ${requests.refusedEmbeddings} requests for embeddings were refused, so some searches compared words only.` : "")] : []),
+    "## By group",
+    "Compare only the first 24 with the first evaluation. Why there are two groups is in [README.md](README.md).",
+    table(["Group", "All", "Known cause", "Without enough evidence"], Object.entries({
+      "First 24": summary.groups.first, "Added later": summary.groups.added, Total: summary,
+    }).map(([name, one]) => [name, share(one.accuracy), share(one.knownCause), share(one.unknownCause)])),
     "## By kind",
     table(["Kind of incident", "Correct"], Object.entries(summary.kinds).map(([kind, one]) => [kind, share(one)])),
     "## Incidents",

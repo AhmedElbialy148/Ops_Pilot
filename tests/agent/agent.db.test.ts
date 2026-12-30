@@ -89,6 +89,32 @@ describe.each(SCENARIOS.map((scenario) => scenario.key))("the recorded model on 
   });
 });
 
+const naming = (...labels: string[]) => ({ supporting: labels, fault_evidence: labels.map((label) => ({ label, shows: "The fault" })) });
+
+it.each(["well_supported", "plausible"])("saves a %s finding as weak when only errors support it, and proposes no ticket", async (qualifier) => {
+  const run = await failingRun("web", { logs: [{ message: "Cache is cold" }], changes: [{}] });
+  const { model, requests } = scripted(everything, done, (request) => conclude(
+    finding({ qualifier, ...naming(labelOf(request, "Request 1 failed"), labelOf(request, "Request 2 failed")) })));
+  expect((await start(run, { model })).status).toBe("finished");
+  // None for a ticket.
+  expect(requests).toHaveLength(3);
+  const { findings, events, proposals } = await savedFor(run);
+  expect(findings).toMatchObject([{ qualifier: "weak", explanation: expect.stringContaining("not the fault behind them") }]);
+  expect(events.find((event) => event.type === "finding")!.data.qualifier).toBe("weak");
+  expect(proposals).toEqual([]);
+});
+
+it.each(["well_supported", "plausible"])("keeps a finding %s when other evidence shows the fault, and proposes a ticket", async (qualifier) => {
+  const run = await scenarioRun("payment-service");
+  const { model } = scripted(everything, done, (request) => conclude(finding({
+    qualifier, ...naming(labelOf(request, "total=4 idle=0 waiting=37")), supporting: [labelOf(request, "timeout acquiring a client")] })));
+  expect((await start(run, { model })).status).toBe("waiting");
+  const { findings, proposals } = await savedFor(run);
+  expect(findings).toMatchObject([{ qualifier, explanation: "Requests wait for a connection." }]);
+  expect(JSON.stringify(findings[0].cites)).toContain("total=4 idle=0 waiting=37");
+  expect(proposals).toHaveLength(1);
+});
+
 it("says so when no runbook matches, and cites none", async () => {
   const run = await scenarioRun("payment-service");
   const { model } = scripted(

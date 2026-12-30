@@ -1,6 +1,6 @@
 import "server-only";
 import { describeEvent, SEVERITY, STATUS } from "@/components/incidents/words";
-import { describeCause, describeNotice, EVIDENCE_KIND, QUALIFIER, RUN_STATUS } from "@/components/investigation/words";
+import { describeCause, describeNotice, EVIDENCE_KIND, isCauseKnown, NOT_KNOWN, QUALIFIER, RUN_STATUS } from "@/components/investigation/words";
 import type { Notice } from "@/server/agent/events";
 import { citedIn, QUALIFIERS } from "@/server/agent/findings";
 import { RECORDED_EXAMPLE } from "@/server/evidence/recorded";
@@ -25,6 +25,8 @@ const EARLIER_BYTES = 40_000;
 
 const at = (iso: string) => `${iso.slice(0, 19).replace("T", " ")} UTC`;
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
+/** "Likely", unless every finding is weak. */
+const chance = (findings: Finding[]) => (isCauseKnown(findings) ? "Likely" : "Possible");
 const has = (notices: Notice[], code: string) => notices.some((notice) => notice.code === code);
 
 /** Those that mean that something was not looked at. */
@@ -37,7 +39,7 @@ export function renderReport(data: ReportData, exportedAt: Date): string {
     "This report comes from OpsPilot. OpsPilot watches the logs of apps, opens an incident when too many errors arrive, and has an AI model look for the cause.",
     facts(data),
     "## Summary", ...summary(data),
-    `## ${data.findings.length === 1 ? "Likely cause" : "Likely causes, the most likely first"}`,
+    `## ${chance(data.findings)} ${data.findings.length === 1 ? "cause" : "causes, the most likely first"}`,
     ...data.findings.flatMap((finding) => describeFinding(finding, data)),
     "## Evidence", ...evidence(data),
     "## What remains uncertain", list(uncertain(data)),
@@ -70,9 +72,10 @@ function summary(data: ReportData): string[] {
   const missing = run.notices.filter(({ code }) => MISSING.includes(code));
   return [
     ...(has(run.notices, RECORDED_EXAMPLE) ? ["**This is the recorded example that every demo starts with. The failure is made up.**"] : []),
-    ...(run.partial ? ["**Some evidence is missing.** The likely cause below is based on what was found.", ...noticeList(missing)] : []),
+    ...(run.partial ? ["**Some evidence is missing.** What is below is based on what was found.", ...noticeList(missing)] : []),
     ...(later ? [describeLater(later, run.createdAt)] : []),
-    `**Likely cause (${QUALIFIER[first.qualifier].label.toLowerCase()}):** ${inline(first.title, MAX_TITLE)}`,
+    ...(isCauseKnown(findings) ? [] : [`**${NOT_KNOWN}** What follows is only a possibility, and how to check it.`]),
+    `**${chance(findings)} cause (${QUALIFIER[first.qualifier].label.toLowerCase()}):** ${inline(first.title, MAX_TITLE)}`,
     paragraphs(first.explanation, MAX_TEXT),
     `**Check next:** ${inline(first.nextCheck, MAX_TEXT)}`,
     `**Decision:** ${shortDecision(data)}`,
@@ -157,7 +160,8 @@ function fitting<T>(entries: { key: T; text: string }[], bytes: number): Set<T> 
 function evidence({ findings, questions: asked, evidence: items }: ReportData): string[] {
   const uses = (label: string) => [
     ...findings.flatMap((one) => {
-      const name = findings.length === 1 ? "the likely cause" : `likely cause ${one.position}`;
+      const cause = `${chance(findings).toLowerCase()} cause`;
+      const name = findings.length === 1 ? `the ${cause}` : `${cause} ${one.position}`;
       const relation = one.citations.find((citation) => citation.label === label)?.relation;
       return relation === "supports" ? [`Supports ${name}`] : relation === "contradicts" ? [`Speaks against ${name}`]
         : namedIn(one).includes(label) ? [`Named in ${name}`] : [];
@@ -187,7 +191,7 @@ function evidence({ findings, questions: asked, evidence: items }: ReportData): 
 }
 
 function uncertain({ run, findings, questions: asked }: ReportData): string[] {
-  const name = (one: Finding) => (findings.length === 1 ? "The likely cause" : `Likely cause ${one.position}`);
+  const name = (one: Finding) => (findings.length === 1 ? `The ${chance(findings).toLowerCase()} cause` : `${chance(findings)} cause ${one.position}`);
   const notices = run.notices.filter(({ code }) => (code as string) !== RECORDED_EXAMPLE);
   const open = [
     ...findings.filter(({ qualifier }) => qualifier !== "well_supported")

@@ -1,7 +1,7 @@
 ---
 id: T-021
 title: The agent says so when the evidence does not show the cause
-status: assigned
+status: verifying
 kind: feature
 requirements: ["R-05","R-06","R-16"]
 depends_on: ["T-019"]
@@ -41,3 +41,8 @@ Revert the commit. Both results files are kept.
 
 ## Evidence
 - Note: 2026-12-30 claimed by impl-T-021-a1 at @27e794f (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-30 worker results accepted and combined at e60900a
+- Tests: passed @e60900a — unit 568, db 618, e2e 224 passed; lint, typecheck, build, perf clean
+- Review: approved @e60900a — by coordinator (self); the independent review is done once at the end of the phase
+- Integration: passed @e60900a — source on main identical to the tested candidate
+- Note: 2026-12-30 on main; AC-05 is open: the owner starts the second live run, then its results file is committed

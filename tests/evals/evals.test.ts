@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HumanMessage } from "@langchain/core/messages";
@@ -13,10 +14,11 @@ import { DEFAULT_MODEL, readArguments, refuseRemote } from "../../evals/command"
 import { evaluate } from "../../evals/evaluate";
 import { freePath, progress } from "../../evals/files";
 import { readRefusal, watchGoogle, type Refusal } from "../../evals/google";
-import { buildBatch, INCIDENTS } from "../../evals/incidents";
+import { buildBatch, INCIDENTS, isFirst } from "../../evals/incidents";
 import { priceOf } from "../../evals/prices";
 import { figures, priced, SCRIPTED_WARNING, toMarkdown, type Results } from "../../evals/report";
 import { score, summarize, type Found, type Outcome, type Row } from "../../evals/score";
+import { detailsIn } from "./details";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -26,8 +28,21 @@ afterEach(() => {
 const NOW = new Date("2026-12-30T12:00:00Z");
 
 describe("the set", () => {
-  it("has 24 incidents that differ, of every kind and category, each with an answer", () => {
-    expect(INCIDENTS.length).toBeGreaterThanOrEqual(24);
+  it("still begins with the 24 incidents of the first evaluation, unchanged", () => {
+    const first = INCIDENTS.slice(0, 24);
+    expect(INCIDENTS.map(({ id }) => isFirst(id))).toEqual(INCIDENTS.map((_, n) => n < 24));
+    expect(createHash("sha256").update(JSON.stringify(first.map((one) => [one, ANSWERS[one.id]]))).digest("hex")).toBe("f2531cac01af4a7b4f554d6cd63c368541499b2c118e4698a33c536af3b7de8f");
+    const old = JSON.parse(readFileSync("docs/evaluation/2026-12-30.json", "utf8")) as Results;
+    expect(first.map(({ id }) => [id, ANSWERS[id]!.name])).toEqual(old.incidents.map(({ id, name }) => [id, name]));
+  });
+
+  it("has at least 8 incidents that were added, half of them without a knowable cause", () => {
+    const added = INCIDENTS.filter(({ id }) => !isFirst(id));
+    expect(added.length).toBeGreaterThanOrEqual(8);
+    expect(added.filter(({ id }) => !ANSWERS[id]!.cause).length).toBeGreaterThanOrEqual(added.length / 2);
+  });
+
+  it("has incidents that differ, of every kind and category, each with an answer", () => {
     expect(INCIDENTS.map(({ id }) => id)).toEqual(Object.keys(ANSWERS).sort());
     const answers = Object.values(ANSWERS);
     expect(new Set(answers.map(({ name }) => name)).size).toBe(INCIDENTS.length);
@@ -85,6 +100,25 @@ describe("the set", () => {
   });
 });
 
+describe("the instructions to the agent", () => {
+  /** All of its source text, so that no prompt, schema or description of a tool can be forgotten. */
+  const source = () => [...readdirSync("src/server/agent").map((file) => `src/server/agent/${file}`), "src/server/demo-shop/vocabulary.ts"]
+    .map((file) => readFileSync(file, "utf8")).join("\n");
+
+  it("contain no service, message, change or other detail of an incident", () => {
+    expect(source()).toContain("search_runbooks");
+    expect(detailsIn(source())).toEqual([]);
+  });
+
+  it("would be caught with one, however it is written, but not with ordinary words", () => {
+    for (const planted of [
+      "for example in warehouse-api", "such as the floor plan", "like SQLSTATE 53100", "a setting such as max.message.bytes", "as after chk-330",
+      'as when "a scratch " +\n  "disk cleaned" does not help', "Two halls swapped", "see case-09", "PAYMENT_TIMEOUT", "a rack switch: nothing beyond the rack switch",
+    ]) expect([planted, detailsIn(`${source()}\n${planted}`).length > 0]).toEqual([planted, true]);
+    expect(detailsIn("The disk is full, a setting is wrong, or payment-service has a code_defect. An error in the log is not a cause. Look at the last change.")).toEqual([]);
+  });
+});
+
 const known = ANSWERS["case-15"]!;
 const unknown = ANSWERS["case-20"]!;
 const LOG = { kind: "log", text: "payment client ready: timeout=30ms retries=0" };
@@ -135,7 +169,7 @@ const row = (id: string, more: Partial<Row> = {}): Row => ({
   found: null, findings: 1, failure: null, citations: { valid: 2, total: 2 }, hardFailures: [], denied: 0, durationMs: 1000, modelCalls: 4,
   inputTokens: 10_000, outputTokens: 1_000, callsWithoutUsage: 0, ...more,
 });
-const IDS = INCIDENTS.map(({ id }) => id);
+const IDS = INCIDENTS.slice(0, 24).map(({ id }) => id);
 
 describe("the summary", () => {
   it("keeps errors in the denominator", () => {
@@ -144,6 +178,20 @@ describe("the summary", () => {
     // Leaving the two out is not possible.
     expect(() => summarize(rows.slice(2), 24)).toThrow("22 of 24");
     expect(() => summarize([...rows.slice(1), rows[5]!], 24)).toThrow();
+  });
+
+  it("shows the first 24 and the added ones apart", () => {
+    const rows = INCIDENTS.map(({ id }) => row(id, { correct: isFirst(id) || id === "case-25", ...(id > "case-30" && { expected: null }) }));
+    const summary = summarize(rows, rows.length);
+    const added = rows.length - 24;
+    expect(summary.groups).toEqual({
+      first: { accuracy: { correct: 24, total: 24 }, knownCause: { correct: 24, total: 24 }, unknownCause: { correct: 0, total: 0 } },
+      added: { accuracy: { correct: 1, total: added }, knownCause: { correct: 1, total: 6 }, unknownCause: { correct: 0, total: added - 6 } },
+    });
+    const text = toMarkdown(results(rows));
+    expect(text).toContain("| First 24 | 24 of 24 (100%) | 24 of 24 (100%) | none |");
+    expect(text).toContain(`| Added later | 1 of ${added} (8%) | 1 of 6 (17%) | 0 of ${added - 6} (0%) |`);
+    expect(figure(results(rows), "Of the first 24")).toBe("24 of 24 (100%)");
   });
 
   it("takes the middle duration", () => {
@@ -238,7 +286,7 @@ it("counts requests to Google, sends no more than allowed and leaves others alon
 const results = (rows: Row[], more: Partial<Results> = {}): Results => {
   const summary = summarize(rows, rows.length);
   return {
-    format: 1, mode: "live", model: DEFAULT_MODEL, startedAt: "2026-12-30T10:00:00.000Z", finishedAt: "2026-12-30T10:20:00.000Z", revision: "abc1234",
+    format: 2, mode: "live", model: DEFAULT_MODEL, startedAt: "2026-12-30T10:00:00.000Z", finishedAt: "2026-12-30T10:20:00.000Z", revision: "abc1234",
     dirty: false, fingerprint: "f", summary, cost: priced(summary, priceOf(DEFAULT_MODEL, "2026-12-30")), requests: { chat: 96, embedding: 24, refusedEmbeddings: 0 },
     incidents: rows, ...more,
   };

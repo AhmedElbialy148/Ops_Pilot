@@ -197,7 +197,7 @@ test("steps appear in order, and a reload in the middle shows the same steps and
   await expect(activity(page)).toHaveCount(2);
   const all = await heard(page);
   expect(all.slice(0, 2)).toEqual(["Step 2 of 5: Analyse", "Step 3 of 5: Check citations"]);
-  expect(all.at(-1)).toBe("1 likely cause found.");
+  expect(all.at(-1)).toBe("The cause is not known. 1 possible cause to check.");
   expect(all.length).toBeLessThanOrEqual(5);
 });
 

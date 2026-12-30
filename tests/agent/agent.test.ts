@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { askModel, ChatError, chatModel, TIMING, type ChatFailure } from "@/server/ai/chat";
 import type { AgentEvent } from "@/server/agent/events";
-import { checkFindings } from "@/server/agent/findings";
+import { checkFindings, outputSchema } from "@/server/agent/findings";
 import type { AgentDeps } from "@/server/agent/collecting";
 import { investigationGraph, startState, type AgentState } from "@/server/agent/graph";
 import { addUsage, callsLeft, estimate, estimatePrompt, MAX_TOKENS, NO_USAGE } from "@/server/agent/limits";
@@ -30,7 +30,7 @@ function toolbox(broken: string[] = [], size = 10) {
     run: async () => {
       ran.push(name);
       if (broken.includes(name)) throw new Error("no connection");
-      return { summary: "1 log.", items: [{ kind: "log" as const, source: `log:${++copies}`, locator: "web / error", snapshot: "x".repeat(size), at: null }] };
+      return { summary: "1 log.", items: [{ kind: "log" as const, source: `log:${++copies}`, locator: "web / warn", snapshot: "x".repeat(size), at: null }] };
     },
   }])) as unknown as Toolbox;
   return { tools, ran };
@@ -475,8 +475,15 @@ describe("quoted text", () => {
 });
 
 describe("findings", () => {
-  const check = (draft: object, reply = JSON.stringify({ findings: [draft] })) =>
-    checkFindings(reply, ["payment-service", "other"], new Set(["L1", "C1"]))[0]!;
+  const item = (label: string, kind: "log" | "change" | "passage" | "incident", locator: string, snapshot = "Request 4 failed") =>
+    ({ label, kind, locator, snapshot });
+  const EVIDENCE = [
+    item("L1", "log", "web / info"), item("L2", "log", "web / error"), item("L3", "log", "web / fatal"),
+    item("C1", "change", "web / deploy / 1.0"), item("R1", "passage", "Guide / Start"), item("I1", "incident", "web / incident 3"),
+  ];
+  const check = (draft: object, reply = JSON.stringify({ findings: [draft] }), evidence = EVIDENCE) =>
+    checkFindings(reply, ["payment-service", "other"], evidence)[0]!;
+  const naming = (...labels: string[]) => ({ fault_evidence: labels.map((label) => ({ label, shows: "The fault" })) });
 
   it("are accepted with known labels, without any number for confidence", () => {
     const { finding: accepted } = check(finding({ supporting: ["[L1]", "C1", "C1"], confidence: 0.93 }));
@@ -491,6 +498,46 @@ describe("findings", () => {
     ["an unlisted category", { cause_category: "bad_luck" }], ["a number as qualifier", { qualifier: 0.9 }], ["no next check", { next_check: " " }],
   ])("are refused with %s", (_, change) => {
     expect(check(finding(change))).toMatchObject({ finding: null, problems: [expect.any(String)] });
+  });
+
+  it.each([
+    ["nothing is named, whatever else is cited", { supporting: ["L1", "C1", "L2"], ...naming() }],
+    ["errors are named", { supporting: ["L2"], ...naming("L2", "L3") }],
+    ["a runbook and an earlier incident are named", { supporting: ["L2"], ...naming("R1", "I1") }],
+    ["errors are cited, and nothing is said about the fault", { supporting: ["L2", "L3", "R1"] }],
+  ])("are weak, and say why, when %s", (_, change) => {
+    for (const qualifier of ["well_supported", "plausible"]) {
+      expect(check(finding({ qualifier, ...change })).finding).toMatchObject({
+        qualifier: "weak", explanation: expect.stringMatching(/^The cited evidence shows the errors, but not the fault .* Requests wait for a connection\.$/) });
+    }
+    expect(check(finding({ qualifier: "weak", ...change })).finding!.explanation).toBe("Requests wait for a connection.");
+  });
+
+  it.each([["an info log", "L1"], ["a change", "C1"]])("keep their qualifier when %s shows the fault, and cite it", (_, label) => {
+    for (const qualifier of ["well_supported", "plausible", "weak"]) {
+      expect(check(finding({ qualifier, supporting: ["L2"], ...naming(label) })).finding)
+        .toMatchObject({ qualifier, supporting: [label, "L2"], explanation: "Requests wait for a connection." });
+    }
+  });
+
+  it.each([
+    [true, "write failed: no space left on device"], [true, "Volume data is full: 50 GB of 50 GB used"], [true, "Disk at 99.8% on node 2"],
+    [true, "Handshake failed, notAfter=2026-01-02T00:00:00Z"], [true, 'Cannot open a file {"free":0,"open":4096}'], [true, "0 bytes available"],
+    [false, "GET /orders/12 failed with 500 after 5003ms"], [false, "Gave up after attempt 3 of 3"], [false, "Closed with 3 of 8 parts written"],
+    [false, "Failed at 2026-01-02T10:00:00Z in cart.js:88:12"], [false, 'Timed out {"retry":0,"free":0.5}'], [false, "10 of 100 requests failed"],
+  ])("take an error for evidence of the fault only if it states the condition: %s for %s", (states, message) => {
+    const evidence = [item("L2", "log", "web / error", message)];
+    expect(check(finding({ supporting: ["L2"], ...naming("L2") }), undefined, evidence).finding!.qualifier).toBe(states ? "well_supported" : "weak");
+  });
+
+  it("must say what shows the fault, but are read without it, as they were saved before", () => {
+    const { properties } = outputSchema(["other"]) as { properties: { findings: { items: { required: string[] } } } };
+    expect(properties.findings.items.required).toContain("fault_evidence");
+    expect(check(finding({ supporting: ["L1"] })).finding!.qualifier).toBe("well_supported");
+  });
+
+  it("are refused with an unknown label among what shows the fault", () => {
+    expect(check(finding(naming("L99")))).toMatchObject({ finding: null, problems: ["These labels do not exist: L99."] });
   });
 
   it("are refused when the reply is not the agreed JSON", () => {

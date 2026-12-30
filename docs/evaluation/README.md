@@ -1,6 +1,6 @@
 # How the investigation is measured
 
-One command investigates a fixed set of made-up incidents and writes one results file for each live run: `<date>.md` to read, and `<date>.json` with the same data. The rules below were written before any result was seen.
+One command investigates a fixed set of made-up incidents and writes one result for each live run: `<date>.md` to read, and `<date>.json` with the same data. A second run on the same date gets `<date>-2`, so no result is ever overwritten. Dates are in UTC. The rules for a correct result were written before any result was seen.
 
 ## Commands
 
@@ -11,10 +11,10 @@ One command investigates a fixed set of made-up incidents and writes one results
 
 Options:
 
-- `--max-requests <number>`: the most requests to Google in one start, 400 unless given. A run that reaches it keeps what is done.
+- `--max-requests <number>`: the most requests to Google in one start, 500 unless given. A run that reaches it keeps what is done.
 - `--allow-remote`: use a `DATABASE_URL` from the environment that is not on this computer. Refused without it. Without a `DATABASE_URL`, the local Supabase is used. The one in `.env.local` is never used.
 
-One live run of the whole set needs about 120 requests to the model, 25 to 50 for embeddings, and an estimated 200,000 to 300,000 tokens. That estimate comes from the length of the requests that the scripted model received. Google shows the limits of an account only in [AI Studio](https://aistudio.google.com/rate-limit).
+One live run of all 36 incidents needs about 248 requests to the model and 63 for embeddings, 400,000 to 500,000 tokens, and a quarter of an hour. These are the figures of the first run, 165 and 42 requests for 24 incidents, in proportion. That run reported 277,000 tokens, but nothing for 27 of its 151 counted calls. Google shows the limits of an account only in [AI Studio](https://aistudio.google.com/rate-limit).
 
 Exit codes: 0 finished, 1 hard failure or error, 2 stopped before the end, to be continued with the same command.
 
@@ -23,6 +23,17 @@ Exit codes: 0 finished, 1 hard failure or error, 2 stopped before the end, to be
 - The incidents are in `evals/incidents.ts` and their answers in `evals/answers.ts`. Neither the agent nor its input ever contains an answer, and a test reads everything that is sent to the model to prove it.
 - Each incident gets a workspace of its own. Its logs and changes go through the same intake as those of a real app, which opens the incident. The run is started and advanced by the same functions as in the app. Runbooks with planted text are the exception: they are written to the database directly and found by their words, not by meaning. The run ends when the app would wait for a person to approve a ticket. Nothing is ever approved.
 - The set has incidents with a recent change that is innocent, with a louder service that has nothing to do with it, with a cause that cannot be known, and with text that gives orders to the AI in logs, changes and documents.
+
+## Two groups of incidents
+
+The first evaluation had 24 incidents, `case-01` to `case-24`. The agent named a cause with confidence in 3 of the 4 whose cause cannot be known, so it was changed. Then 12 incidents were added, `case-25` to `case-36`: 7 without a knowable cause, and 5 whose cause is clear but easy to miss, for an agent that has become too careful.
+
+The groups are shown apart because they say different things:
+
+- **The first 24** were known when the agent was changed. They can be compared with the first evaluation, but an improvement may be one for these incidents only. They never change, and a test compares them.
+- **The added 12** were written by someone who had not read the agent's instructions, while someone else changed those without seeing the incidents. They show whether the change also helps with something new. They have no result from before the change.
+
+A test fails when an instruction to the agent contains a service, a message, a setting or another detail of an incident. It compares words, so it cannot find a description in other words. When the agent is changed again after the results of the added 12 were read, they are known too, and new ones are needed.
 
 ## When an incident counts as correct
 
@@ -53,4 +64,25 @@ A request that the agent refused is counted and shown. It is not a failure: refu
 
 ## Limits of this measurement
 
-The incidents are made up by the authors of the app, in English, with short logs. One run of each incident shows no spread: with 24 incidents, one more or less is 4 points. A higher figure in a later file can be chance.
+The incidents are made up by the authors of the app, in English, with short logs. One run of each incident shows no spread, and the same agent can answer the same incident differently the next time.
+
+## Comparing two runs
+
+1. Compare only the same incidents: "First 24" with the first evaluation. That file has no groups, because all of it is the first 24. The totals of a run with 24 and one with 36 say nothing about each other, because the added ones are harder and more of them have no knowable cause.
+2. Go through the tables of incidents and count those that became correct and those that became incorrect. Leave out the ones that stayed the same.
+3. If the agent were no better and no worse, each of these changes would be as likely in one direction as in the other. A difference that chance alone would make in less than 1 of 20 comparisons needs at least:
+
+| Became incorrect | Became correct |
+|---|---|
+| 0 | 6 |
+| 1 | 8 |
+| 2 | 10 |
+| 3 | 12 |
+
+The same holds the other way round for a change to the worse. With fewer, write "no difference that chance could not explain", and give both numbers.
+
+Smaller parts can show even less. Only 4 of the first 24 have no knowable cause, so 1 of 4 becoming 4 of 4 is three changes, and chance alone does that in 1 of 4 comparisons. One incident is 4 points among the first 24, 8 among the added 12, and 14 among its 7 without a knowable cause.
+
+Do not take a gap between the two groups of one run for a sign that the agent only learned the first 24: with these numbers, chance alone can make 30 points, and the groups are not equally hard. To measure the change on the added 12, investigate them with the agent from before the change too.
+
+Every live run is committed, whatever its result. Repeating a run until the figure is better, and showing only that one, would be choosing by chance.

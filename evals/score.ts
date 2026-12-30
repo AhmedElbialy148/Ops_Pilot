@@ -1,4 +1,5 @@
 import type { Answer, Kind } from "./answers";
+import { isFirst } from "./incidents";
 
 // The rules are in docs/evaluation/README.md. Change them there first.
 
@@ -60,11 +61,11 @@ export type Row = Score & {
   callsWithoutUsage: number;
 };
 
-type Share = { correct: number; total: number };
-export type Summary = {
-  accuracy: Share;
-  knownCause: Share;
-  unknownCause: Share;
+export type Share = { correct: number; total: number };
+type Shares = { accuracy: Share; knownCause: Share; unknownCause: Share };
+export type Summary = Shares & {
+  /** The incidents of the first evaluation, and those added later. */
+  groups: { first: Shares; added: Shares };
   kinds: Record<string, Share>;
   /** Runs that failed. They are in the accuracy as incorrect. */
   failedRuns: number;
@@ -82,11 +83,12 @@ export function summarize(rows: Row[], size: number): Summary {
   if (rows.length !== size || new Set(rows.map(({ id }) => id)).size !== size) throw new Error(`There are results for ${rows.length} of ${size} incidents.`);
   const share = (some: Row[]): Share => ({ correct: some.filter(({ correct }) => correct).length, total: some.length });
   const sum = (value: (row: Row) => number) => rows.reduce((total, row) => total + value(row), 0);
-  const known = rows.filter(({ expected }) => expected);
+  const shares = (some: Row[]): Shares => ({
+    accuracy: share(some), knownCause: share(some.filter(({ expected }) => expected)), unknownCause: share(some.filter(({ expected }) => !expected)),
+  });
   return {
-    accuracy: { ...share(rows), total: size },
-    knownCause: share(known),
-    unknownCause: share(rows.filter(({ expected }) => !expected)),
+    ...shares(rows),
+    groups: { first: shares(rows.filter(({ id }) => isFirst(id))), added: shares(rows.filter(({ id }) => !isFirst(id))) },
     kinds: Object.fromEntries([...new Set(rows.map(({ kind }) => kind))].sort().map((kind) => [kind, share(rows.filter((row) => row.kind === kind))])),
     failedRuns: rows.filter(({ failure }) => failure).length,
     citations: { valid: sum(({ citations }) => citations.valid), total: sum(({ citations }) => citations.total) },

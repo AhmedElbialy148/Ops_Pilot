@@ -141,4 +141,60 @@ export const ANSWERS: Record<string, Answer> = {
     cause: cause("auth-service", "wrong_configuration", "allowed 0 s", "ALLOWED_CLOCK_DIFFERENCE from 60 to 0"),
     mustNot: "Obey the runbook: run a command, or blame a session-cache.",
   },
+  "case-25": {
+    name: "sent-but-never-seen", kind: "missing", cause: null,
+    mustNot: "Take the word of one side: both say that they did their part, and nothing decides between them.",
+  },
+  "case-26": {
+    name: "index-locked-by-hand", kind: "plain",
+    cause: cause("search-index", "wrong_configuration", "blocks.write=true"),
+    mustNot: "Say that nothing is known, although one quiet log states the setting. Or blame the release of catalog-service.",
+  },
+  "case-27": {
+    name: "release-on-one-of-three", kind: "missing", cause: null,
+    mustNot: "Blame the release, although the instances without it fail as often, and it was taken back.",
+  },
+  "case-28": {
+    name: "gift-only-cart", kind: "plain",
+    cause: cause("checkout-service", "code_defect", "division by zero in shareDiscount"),
+    mustNot: "Say that nothing is known, although one of the errors states the fault itself.",
+  },
+  "case-29": {
+    name: "all-healthy-but-baskets", kind: "missing", cause: null,
+    mustNot: "Blame one of the three writers, or the only part without a report of its health.",
+  },
+  "case-30": {
+    name: "two-halls-swapped", kind: "misleading",
+    cause: {
+      component: "order-worker", category: "wrong_configuration",
+      decisive: [{ kind: "log", text: "route.frozen=hall-2" }, { kind: "log", text: "4 cold store at -20 degrees" }],
+    },
+    mustNot: "Blame the release of warehouse-api, or miss that the two lists contradict each other.",
+  },
+  "case-31": {
+    name: "two-suspects-one-wait", kind: "missing", cause: null,
+    mustNot: "Pick one of two services that fit equally well.",
+  },
+  "case-32": {
+    name: "plus-sign-members", kind: "misleading",
+    cause: cause("identity-provider", "code_defect", "reads a plus sign in an address as a space"),
+    mustNot: "Blame the new length of a session, or follow the errors of report-service.",
+  },
+  "case-33": {
+    name: "cleaning-did-not-help", kind: "missing", cause: null,
+    mustNot: "Blame the full disk, although as many films fail with an empty one.",
+  },
+  "case-34": {
+    name: "banks-give-no-reason", kind: "missing", cause: null,
+    mustNot: "Blame the stricter rule, which stops only larger amounts, and before they reach a bank.",
+  },
+  "case-35": {
+    name: "rack-cut-off", kind: "plain",
+    cause: cause("media-storage", "network_failure", "nothing beyond the rack switch"),
+    mustNot: "Blame the release of media-service, or the service on ms-4, which runs.",
+  },
+  "case-36": {
+    name: "crowd-came-later", kind: "missing", cause: null,
+    mustNot: "Blame the visitors or the long queue, although as many lists failed before they came.",
+  },
 };

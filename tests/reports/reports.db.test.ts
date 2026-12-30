@@ -217,12 +217,14 @@ describe.concurrent("what a report says about doubt and decisions", () => {
     await answered(me, run.investigationId, "Is the moon full?", done, notCovered);
     const report = await reportOf(me, run.incidentId);
     const doubts = section(report, "What remains uncertain");
-    expect(doubts).toContain("The likely cause is only weakly supported.");
-    expect(doubts).toContain("The likely cause has evidence against it: L2.");
+    expect(section(report, "Summary")).toMatch(/\*\*The cause is not known\.[^]*\*\*Possible cause \(weak\):\*\*[^]*\*\*Check next:\*\*/);
+    expect(report).toContain("## Possible cause\n");
+    expect(doubts).toContain("The possible cause is only weakly supported.");
+    expect(doubts).toContain("The possible cause has evidence against it: L2.");
     expect(doubts).toContain("The evidence does not answer question 1.");
     expect(section(report, "Decision")).toContain("This investigation proposed no ticket.");
     // Also what is only named in the text.
-    expect(report).toMatch(/### L3\n[^]*?Named in the likely cause/);
+    expect(report).toMatch(/### L3\n[^]*?Named in the possible cause/);
   });
 
   it("a later investigation without findings does not hide the earlier ones, and is described as it was", async () => {

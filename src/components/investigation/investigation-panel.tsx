@@ -21,7 +21,7 @@ import { Questions } from "./questions";
 import { StartForm } from "./start-form";
 import { Steps } from "./steps";
 import { isActive, useRun } from "./use-run";
-import { RUN_STATUS } from "./words";
+import { isCauseKnown, RUN_STATUS } from "./words";
 
 type Started = { run?: StartedRun; blocked?: Blocked; error?: string; ended?: boolean };
 
@@ -170,6 +170,7 @@ function describeState(status: LoadedRun["status"], { current, stages }: Progres
   if (status === "cancelled") return "The investigation was cancelled. What it had collected is kept.";
   if (!result) return "Loading the result…";
   const count = result.findings.length;
+  if (count > 0 && !isCauseKnown(result.findings)) return `The cause is not known. ${count} possible ${count === 1 ? "cause" : "causes"} to check.`;
   if (count > 0) {
     return `${count} likely ${count === 1 ? "cause" : "causes"} found.${status === "waiting_approval" ? " A proposed ticket needs your decision." : ""}`;
   }

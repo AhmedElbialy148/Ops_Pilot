@@ -82,13 +82,13 @@ export function investigationGraph(deps: AgentDeps, checkpointer: BaseCheckpoint
   }
 
   async function validateCitations(state: AgentState): Promise<StepResult> {
-    const known = new Set((await store.evidence()).map((item) => item.label));
+    const evidence = await store.evidence();
     const accepted = [...state.accepted];
     let rejected: Rejected[] = [];
     if (state.reply !== null) {
       // A correction may repeat the accepted findings. The others fill the places of the refused ones, or, if nothing
       // was accepted, they may be a whole new list.
-      const checked = checkFindings(state.reply, state.components, known).filter(({ finding }) =>
+      const checked = checkFindings(state.reply, state.components, evidence).filter(({ finding }) =>
         !(state.corrected && finding && state.accepted.some((one) => sameCause(one, finding))));
       const places = state.corrected && accepted.length
         ? state.rejected.map((one) => one.position)
@@ -194,7 +194,7 @@ export function investigationGraph(deps: AgentDeps, checkpointer: BaseCheckpoint
     }
     const added = await missingRunbook();
     if (state.accepted.length === 0) {
-      added.push({ code: "no_findings", message: "The collected evidence did not support any cause." });
+      added.push({ code: "no_findings", message: "The cause is not known, because the collected evidence does not show it. Check what the service did just before its first error, and what its logs leave out." });
     }
     return { update: { notices: withNotice(state.notices, ...added) }, summary: "Finished." };
   }

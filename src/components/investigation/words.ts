@@ -16,6 +16,10 @@ export const QUALIFIER: Record<Finding["qualifier"], { label: string; tone: Tone
   weak: { label: "Weak", tone: "neutral" },
 };
 
+/** Without this, the findings are only places to look. */
+export const isCauseKnown = (findings: Pick<Finding, "qualifier">[]) => findings.some(({ qualifier }) => qualifier !== "weak");
+export const NOT_KNOWN = "The cause is not known. The evidence does not show it clearly enough.";
+
 const CAUSE: Record<string, string> = {
   wrong_configuration: "Wrong setting",
   resource_exhaustion: "Out of memory, space or connections",

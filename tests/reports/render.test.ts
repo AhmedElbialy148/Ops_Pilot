@@ -4,6 +4,8 @@ import { renderReport } from "@/server/reports/render";
 import { blocksOf } from "./helpers";
 
 const TIME = "2026-12-28T10:00:00.123Z";
+/** For texts far beyond what an investigation can give, which take seconds on a busy computer. */
+const OVERSIZED_MS = 30_000;
 const cite = (label: string, relation: "supports" | "contradicts" = "supports") => ({ evidenceId: label, label, relation });
 
 function data(text = "Some text", { evidence = 1, questions = 0, notices = 0, findings = 1 } = {}): ReportData {
@@ -47,7 +49,7 @@ describe("the size of a report", () => {
     expect(report).toMatch(/Only the latest \d+ questions are included\. \d+ older ones are left out\./);
     expect(report).toContain("## Timeline");
     blocksOf(report);
-  });
+  }, OVERSIZED_MS);
 
   it("leaves nothing out of the longest report that an investigation can give", () => {
     // Three findings with 24 citations each. A saved copy has at most 2,000 characters.
@@ -135,7 +137,7 @@ describe("the decision", () => {
     for (const one of approved) expect(report).toMatch(new RegExp(`icket ${one.ticket!.number}\\b`));
     expect(report).toContain(`${denied.length + 2} more proposals are left out. None of them was approved.`);
     expect(Buffer.byteLength(report)).toBeLessThan(500_000);
-  });
+  }, OVERSIZED_MS);
 });
 
 it("numbers do not turn into links to issues", () => expect(render(data())).not.toMatch(/#\d/));

@@ -156,6 +156,7 @@ function conclude(evidence: Item[], output: JsonSchema): object[] {
       title: found.title,
       component: allowed.includes(found.service) ? found.service : (allowed.at(-1) ?? found.service),
       cause_category: found.category,
+      fault_evidence: found.weak ? [] : found.decisive.map(({ label }) => ({ label, shows: found.title })),
       qualifier: found.weak ? "weak" : "well_supported",
       explanation: found.explanation,
       supporting: [...found.decisive, ...logs.filter(isError).slice(0, 1)].map(({ label }) => label),

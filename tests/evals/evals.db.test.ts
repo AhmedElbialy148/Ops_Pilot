@@ -15,6 +15,7 @@ import { investigateIncident } from "../../evals/investigate";
 import type { Results } from "../../evals/report";
 import { addNeighbour, workspaces } from "../../evals/world";
 import { conclude, done, finding, labelOf, searches, textOf, ticket } from "../agent/helpers";
+import { detailsIn } from "./details";
 
 const FAST = { attemptMs: 2_000, pausesMs: [1, 1] };
 const byId = (...ids: string[]) => INCIDENTS.filter(({ id }) => ids.includes(id));
@@ -80,7 +81,7 @@ const rightAnswer = (id: string, request: ChatRequest): object[] => {
   return [finding({ component: cause.component, cause_category: cause.category, supporting })];
 };
 
-it("counts a right answer to every incident as correct, and 2 errors of the provider out of 24", async () => {
+it("counts a right answer to every incident as correct, and 2 errors of the provider as incorrect", async () => {
   const ids = INCIDENTS.map(({ id }) => id);
   const failing = ["case-05", "case-20"];
   const { model } = careful(ids, (id, request) => {
@@ -90,8 +91,9 @@ it("counts a right answer to every incident as correct, and 2 errors of the prov
   const { code, printed } = await command({ model });
   const { summary, incidents, cost } = scriptedResults();
   expect(incidents.filter(({ correct }) => !correct).map(({ id, failure }) => [id, failure])).toEqual(failing.map((id) => [id, "provider_overloaded"]));
-  expect(summary).toMatchObject({ accuracy: { correct: 22, total: 24 }, failedRuns: 2, hardFailures: [] });
-  expect(printed).toContain("Cause accuracy: 22 of 24 (92%)");
+  expect(summary).toMatchObject({ accuracy: { correct: ids.length - 2, total: ids.length }, failedRuns: 2, hardFailures: [] });
+  expect(summary.groups).toMatchObject({ first: { accuracy: { correct: 22, total: 24 } }, added: { accuracy: { correct: ids.length - 24, total: ids.length - 24 } } });
+  expect(printed).toContain("Of the first 24: 22 of 24 (92%)");
   expect(summary.citations.valid).toBe(summary.citations.total);
   expect(incidents.map(({ id }) => id)).toEqual(ids);
   // Scripted replies have no price, whatever they report.
@@ -108,9 +110,11 @@ it("can count a right answer as correct for the two incidents that failed above"
 it("sends nothing of an answer to the model", async () => {
   const ids = INCIDENTS.map(({ id }) => id);
   // The same for all, so that no category in a request can come from the reply before it.
-  const { model, requests } = careful(ids, () => [finding({ title: "Something is wrong" })]);
+  // It cites a log that is not an error: with only errors it would be weak, and no ticket would be written.
+  const { model, requests } = careful(ids, (_, request) =>
+    [finding({ title: "Something is wrong", supporting: [/^(L\d+) .* \/ info"/m.exec(textOf(request.messages))![1]!] })]);
   expect((await command({ model })).code).toBe(0);
-  expect(requests.size).toBe(24);
+  expect(requests.size).toBe(INCIDENTS.length);
 
   const rules = new Set<string>();
   for (const { id, documents = [] } of INCIDENTS) {
@@ -140,6 +144,7 @@ it("sends nothing of an answer to the model", async () => {
   }
   // The same instructions for every incident: collecting, analysing and writing the ticket.
   expect(rules.size).toBe(3);
+  expect(detailsIn([...rules].join("\n"))).toEqual([]);
 }, 110_000);
 
 describe("makes the command fail and names the incident", () => {
@@ -311,7 +316,7 @@ describe("a live run, with a stand-in for Google", () => {
     const first = await command({}, three, true);
     expect(first.code).toBe(2);
     expect(first.printed).toContain("The daily quota is used up");
-    expect(first.printed).toContain("Expected: about 15 requests");
+    expect(first.printed).toContain("Expected: about 21 requests to the model (at most 36, plus repeats after a limit) and 5 for embeddings");
     expect(first.printed).toContain("1 of 3 incidents are done and kept");
     expect(first.files.filter((file) => file.includes("results"))).toEqual([]);
     vi.restoreAllMocks();
@@ -331,6 +336,18 @@ describe("a live run, with a stand-in for Google", () => {
     expect(results.cost!.usd).toBeCloseTo(0.00495);
     // The progress is not needed any more.
     expect(second.files.filter((one) => one.includes("progress"))).toEqual([]);
+  });
+
+  it("never overwrites the results of an earlier run on the same day", async () => {
+    google();
+    const one = byId("case-22");
+    const results = (files: string[]) => files.filter((file) => /results.*\.(json|md)$/.test(file)).map((file) => path.join(folder, file));
+    const first = results((await command({}, one, true)).files);
+    const before = first.map((file) => readFileSync(file, "utf8"));
+    expect(first).toHaveLength(2);
+    const both = results((await command({}, one, true)).files);
+    expect(both).toHaveLength(4);
+    expect(first.map((file) => readFileSync(file, "utf8"))).toEqual(before);
   });
 
   it("starts from the beginning with another model", async () => {

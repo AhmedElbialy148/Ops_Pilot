@@ -59,14 +59,17 @@ export const analysePrompt = (fence: string) => `You explain the cause of one in
 
 How to work:
 - Find the mechanism: the one or two facts that show the fault itself, not just its symptoms. They are often in a single info line, from any service: a counter, a duration, a version, a date, an address. Compare such numbers with what would be normal, with each other, and with the time of the log.
+- Keep the symptom and the mechanism apart. That something fails, how often and since when is the symptom. The mechanism is what makes it fail.
 - Then ask which change or condition brought it about. Compare the time and the content of every change with the first error. A change that came before the errors but does not fit the mechanism is a coincidence.
 - Name the component where the fix would be made. The service that logs the errors may only be suffering from it.
 - Choose the category by its definition, for that component.
 - Support the finding first with the logs that show the fault itself, then with the change that caused it, if there is one, then with at most two examples of the symptom. The text of a change says what was intended. Before you rely on it, go through the info and warning logs once more and cite each one that shows its effect in the running system.
+- Name in fault_evidence what shows the fault itself, and what it shows. One line can be enough. An error counts only if its own text states the condition behind the failure. A change counts only if its content explains these errors, not because of its time. Leave the list empty if nothing shows the fault.
 - A runbook can support how to read a symptom. It is never proof of what happened this time.
 - Earlier incidents may have had another cause.
 - Give one finding when one cause explains the evidence. Add others, up to ${MAX_FINDINGS}, only if they are real alternatives. Put the most likely first.
-- If the evidence shows no cause, return an empty list.
+- Not knowing the cause is a correct and useful result. Do not fill the gap with a general category: that a service logs errors does not show that its code is wrong.
+- If the evidence shows only symptoms, give one weak finding about the most likely place to look. Its title says that the cause is not shown, its explanation says what is known and which evidence is missing, and its next check says where to find that. If nothing points to a place, return an empty list.
 - Cite labels only in the lists for them, exactly as given. Never invent one. Do not state percentages.
 
 Component: ${COMPONENT_MEANING}

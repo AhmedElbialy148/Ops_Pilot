@@ -105,6 +105,11 @@ One deployable (Next.js) and one managed backend (Supabase). Modules inside the 
 
 Graph steps: `collect` (the model asks) ⇄ `use_tools` (read-only tools answer) → `analyse` ⇄ `validate_citations` (one correction at most) → `propose_ticket` → `await_approval` (pause) → `create_ticket` or `record_denial` → `finish`. A ticket is proposed only when a finding is well supported or plausible; otherwise the run goes from `validate_citations` to `finish`. While a proposal waits for a decision, the findings can already be read, questioned and exported. Follow-up questions have a graph of their own: `collect` ⇄ `use_tools` → `answer` ⇄ `validate_citations` (one correction at most) → `finish`. It has no step for tickets.
 
+How a finding is limited, in `findings.ts`: beside its qualifier, the model names the evidence that shows the fault itself, in `fault_evidence`. Code saves the finding as weak, and says why in its text, unless that evidence holds a change, a log below the level error, or an error whose own text states that something has expired or is used up. Runbooks and earlier incidents never count.
+
+- **Limits:** code cannot tell whether a change or a log that the model names really shows the fault, so a wrong choice can still keep a finding plausible. An error that states its cause in other words is not recognised, so a right finding with no other evidence becomes weak. The person then sees it without a proposed ticket.
+- **Not saved:** the list itself is only used for this check. What it names is saved as supporting evidence.
+
 How a ticket is proposed and approved, in `graph.ts`, `proposal.ts` and `src/server/approvals`:
 
 - **Proposal:** the model drafts a title and a body from the findings and the evidence that they cite. Code adds the list of evidence and the incident, and masks secrets again. If the model fails, invents a label or has no call left, code writes the text from the best finding, so the run never fails for the lack of a draft. The exact text and its hash are saved before the pause.

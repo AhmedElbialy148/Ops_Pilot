@@ -17,16 +17,15 @@ import { addNeighbour, workspaces } from "./world";
 
 /** The one in src/server/ai/chat.ts, which does not export it. A test compares them. */
 export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-/** Collecting in three turns, the analysis and the text of a ticket. */
-const USUAL_CALLS = 5;
-/** Searches in runbooks, each compared by meaning. */
-const USUAL_SEARCHES = 2;
+/** For each incident, as measured on 2026-12-30: 165 requests to the model and 42 for embeddings, with repeats, for 24. */
+const USUAL_CALLS = 165 / 24;
+const USUAL_SEARCHES = 42 / 24;
 
 export type Settings = { live: boolean; maxRequests: number; allowRemote: boolean };
 
 export function readArguments(args: string[]): Settings {
   const { values } = parseArgs({
-    args, options: { model: { type: "string" }, "max-requests": { type: "string", default: "400" }, "allow-remote": { type: "boolean", default: false } },
+    args, options: { model: { type: "string" }, "max-requests": { type: "string", default: "500" }, "allow-remote": { type: "boolean", default: false } },
   });
   if (values.model !== "live" && values.model !== "scripted") throw new Error("choose --model scripted or --model live");
   if (!/^[1-9]\d{0,5}$/.test(values["max-requests"])) throw new Error("--max-requests needs a whole number");
@@ -93,8 +92,8 @@ export async function runEvaluation({
     if (kept.others().length && live) print("There are unfinished results of another model, revision or set. They are not used.");
     print(`${missing} of ${incidents.length} incidents to investigate.`);
     if (live) {
-      print(`Expected: about ${missing * USUAL_CALLS} requests to the model (at most ${missing * MAX_CALLS}, plus repeats after a limit) and ` +
-        `${missing * USUAL_SEARCHES} for embeddings. This start sends at most ${maxRequests}.`);
+      print(`Expected: about ${Math.round(missing * USUAL_CALLS)} requests to the model (at most ${missing * MAX_CALLS}, plus repeats after a limit) and ` +
+        `${Math.round(missing * USUAL_SEARCHES)} for embeddings. This start sends at most ${maxRequests}.`);
     }
 
     const neighbour = await addNeighbour(made);
@@ -133,7 +132,7 @@ export async function runEvaluation({
     const summary = summarize(ordered, incidents.length);
     const finishedAt = new Date().toISOString();
     const results: Results = {
-      format: 1, mode: live ? "live" : "scripted", model, startedAt: saved.startedAt, finishedAt, ...version,
+      format: 2, mode: live ? "live" : "scripted", model, startedAt: saved.startedAt, finishedAt, ...version,
       summary, cost: priced(summary, priceOf(model, finishedAt.slice(0, 10))), requests: requests(), incidents: ordered,
     };
     const target = live ? freePath(folder, finishedAt.slice(0, 10)) : path.join(output, "scripted");
