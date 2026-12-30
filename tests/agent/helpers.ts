@@ -100,8 +100,8 @@ export async function newWorkspace(kind: "demo" | "real" = "demo") {
   const { rows } = await pool().query(
     `with workspace as (
        insert into public.workspaces (kind, expires_at) values ('guest', now() + interval '1 hour') returning id)
-     insert into public.projects (workspace_id, name, kind, log_retention_days, ai_allowed)
-     select id, 'Project', $1, case when $1 = 'real' then 7 end, $1 = 'real' from workspace
+     insert into public.projects (workspace_id, name, kind, log_retention_days, ai_allowed, ai_consent_provider)
+     select id, 'Project', $1, case when $1 = 'real' then 7 end, $1 = 'real', case when $1 = 'real' then 'google' end from workspace
      returning id as "projectId", workspace_id as "workspaceId"`,
     [kind],
   );

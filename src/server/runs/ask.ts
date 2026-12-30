@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { AI_OFF, hasConsent } from "@/server/ai/provider";
 import type { Session } from "@/server/auth/session";
 import { transaction } from "@/server/db/privileged";
 import { ProblemError } from "@/server/http/problem";
@@ -37,7 +38,7 @@ export async function askQuestion(
        from public.workspaces where id = $1 for no key update`, [workspaceId]);
     if (!workspace || workspace.expired) throw new ProblemError("workspace_expired", "This demo has ended. Start a new one.");
     const { rows: [found] } = await db.query(
-      `select p.kind, p.ai_allowed,
+      `select p.kind, p.ai_allowed, p.ai_consent_provider,
               exists (select 1 from public.findings f where f.workspace_id = $1 and f.investigation_id = v.id)
                 or exists (select 1 from public.runs r where r.workspace_id = $1 and r.investigation_id = v.id
                              and r.kind = 'initial' and r.status = 'completed') as ready
@@ -54,9 +55,7 @@ export async function askQuestion(
     if (active) {
       throw new ProblemError("state_conflict", "Another question is being answered. Wait until it has ended.", { current: toSummary(active) });
     }
-    if (found.kind !== "demo" && !found.ai_allowed) {
-      throw new ProblemError("ai_not_allowed", "AI investigations of connected apps are not available yet.");
-    }
+    if (found.kind !== "demo" && !hasConsent(found)) throw new ProblemError("ai_not_allowed", AI_OFF);
 
     if (viewer.role !== "owner") await countGuestRun(db, workspaceId, workspace.runs_used);
     const { rows: [added] } = await db.query(

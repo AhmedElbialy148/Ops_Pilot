@@ -14,7 +14,7 @@ const FAILURES: Record<FailureCode, string> = {
   provider_refused: "The AI provider refused this request.",
   provider_no_key: "The AI provider is not set up.",
   run_not_found: "The incident of this investigation no longer exists.",
-  ai_not_allowed: "AI use was turned off for this project.",
+  ai_not_allowed: "AI use is off for this project, so this run was stopped.",
   guest_runs_disabled: "Live runs were turned off for guests before this one had ended.",
   // Set by private.close_if_abandoned(), with the same words.
   abandoned: "This investigation made no progress for 24 hours, so it was ended. What it had collected is kept.",

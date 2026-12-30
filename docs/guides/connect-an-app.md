@@ -124,7 +124,20 @@ OpsPilot stores what you send: time, level, service, message and attributes. Bef
 
 It does **not** mask names, email addresses, network addresses, order numbers or other personal data, and it can miss a secret in an unusual form. So do not log what you would not want stored: no request bodies, no full addresses with query strings.
 
-AI investigations of connected apps are not available yet, so nothing of a connected app is sent to an AI provider.
+## Turn on AI use
+
+At first, nothing of a connected app is sent to an AI provider. Detection works without it. On an incident, OpsPilot says that AI use is off, and still shows the logs and changes around the failure.
+
+To let the AI investigate this app, open **Integrations**, then **Turn on AI use** on the app's card. Read the notice, tick the box and confirm. It says:
+
+- **Who receives the data:** Google, through the Gemini API.
+- **What is sent, when someone starts an investigation or asks a question:** log lines, changes, earlier incidents and their causes, matching passages of runbooks, and the questions. Recognised secrets are masked first. The gaps described above remain: personal data is sent as it is, and an unusual secret can be missed.
+- **What Google may do with it:** on the free tier of the Gemini API, Google may use it to improve its products, and people may read it. Google asks not to send personal or confidential data there.
+- **What cannot be undone:** data that was sent cannot be taken back, also not by deleting the project here.
+
+**Turn off AI use** on the same card works in one step. An investigation that is running stops before its next request to the AI, and keeps the evidence it has collected. A request that is already on its way is not interrupted.
+
+The choice counts for one app and one provider. If OpsPilot is changed to use another provider, AI use is off until you have read the new notice and agreed again. Each time you turn it on or off is recorded, with the provider you agreed to.
 
 ## Choose how long logs are kept
 

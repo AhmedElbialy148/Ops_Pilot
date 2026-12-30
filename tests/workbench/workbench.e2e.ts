@@ -542,8 +542,8 @@ test("the log search can be made to fail once, only in the demo shop", async ({ 
   // The same failure in a real project.
   const { rows: [real] } = await db.query(
     `with project as (
-       insert into public.projects (workspace_id, name, kind, log_retention_days, ai_allowed)
-       select workspace_id, 'My app', 'real', 7, true from public.incidents where id = $1 returning id, workspace_id)
+       insert into public.projects (workspace_id, name, kind, log_retention_days, ai_allowed, ai_consent_provider)
+       select workspace_id, 'My app', 'real', 7, true, 'google' from public.incidents where id = $1 returning id, workspace_id)
      insert into public.incidents (workspace_id, project_id, number, service, fingerprint, severity, title, error_threshold, window_minutes, opened_at)
      select workspace_id, id, 99, 'web', 'repeated_errors:web', 'high', 'Repeated errors in web', 10, 5, now() from project
      returning id, project_id`, [incidentId]);
@@ -553,5 +553,6 @@ test("the log search can be made to fail once, only in the demo shop", async ({ 
   await db.query("update public.projects set ai_allowed = false where id = $1", [real.project_id]);
   await page.reload();
   await expect(panel(page)).toContainText("AI use is off for this project");
+  await expect(panel(page).getByRole("link", { name: "Turn on AI use in Integrations" })).toHaveAttribute("href", "/integrations");
   await expect(panel(page).getByRole("button")).toHaveCount(0);
 });

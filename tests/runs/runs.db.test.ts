@@ -165,7 +165,7 @@ describe.concurrent("a simulated failure", () => {
     const off = await as(me).start(incidentId);
     expect(off.status).toBe(403);
     expect(await off.json()).toMatchObject({ code: "ai_not_allowed" });
-    await pool().query("update public.projects set ai_allowed = true where workspace_id = $1", [workspaceId]);
+    await pool().query("update public.projects set ai_allowed = true, ai_consent_provider = 'google' where workspace_id = $1", [workspaceId]);
     expect((await as(me).start(incidentId)).status).toBe(202);
   });
 });

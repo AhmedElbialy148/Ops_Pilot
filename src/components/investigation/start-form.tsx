@@ -47,7 +47,7 @@ export function StartForm({ action, pending, label, blocked, runsLeft, demo, exa
 
 const REASON: Record<Blocked, string> = {
   state_conflict: "This incident is closed, so it cannot be investigated any more.",
-  ai_not_allowed: "AI use is off for this project: AI investigations of connected apps are not available yet, so its logs are not sent to an AI provider. The logs and changes around the failure are on this page.",
+  ai_not_allowed: "AI use is off for this project, so its logs are not sent to an AI provider. The logs and changes around the failure are on this page.",
   guest_runs_disabled: "Live investigations are off for guests right now.",
   run_limit_reached: "You have used all investigations of this demo.",
   daily_limit_reached: "Today's demo investigations are used up. Try again after midnight UTC.",
@@ -59,7 +59,8 @@ export function NotPossible({ blocked, reason, exampleId }: { blocked: Blocked; 
     <div className={styles.blocked}>
       <p>{reason}</p>
       {blocked === "state_conflict" ? <p><Link href="/incidents">Show all incidents</Link></p>
-        : blocked !== "ai_not_allowed" && exampleId && (
+        : blocked === "ai_not_allowed" ? <p><Link href="/integrations">Turn on AI use in Integrations</Link></p>
+        : exampleId && (
           <p><Link href={`/incidents/${exampleId}`}>Open the recorded example</Link></p>
         )}
     </div>

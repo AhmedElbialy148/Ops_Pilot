@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { AI_OFF, hasConsent } from "@/server/ai/provider";
 import { expireProposals } from "@/server/approvals/expiry";
 import type { Session } from "@/server/auth/session";
 import { transaction } from "@/server/db/privileged";
@@ -38,7 +39,7 @@ export async function startRun(
        from public.workspaces where id = $1 for no key update`, [workspaceId]);
     if (!workspace || workspace.expired) throw new ProblemError("workspace_expired", "This demo has ended. Start a new one.");
     const { rows: [found] } = await db.query(
-      `select i.project_id, p.kind, p.ai_allowed from public.incidents i
+      `select i.project_id, p.kind from public.incidents i
        join public.projects p on p.id = i.project_id and p.workspace_id = i.workspace_id
        where i.workspace_id = $1 and i.id = $2`, [workspaceId, incidentId]);
     if (!found) throw incidentNotFound();
@@ -52,14 +53,14 @@ export async function startRun(
 
     await lockProject(db, found.project_id);
     const { rows: [incident] } = await db.query(
-      "select status from public.incidents where workspace_id = $1 and id = $2 for no key update", [workspaceId, incidentId]);
+      `select i.status, p.ai_allowed, p.ai_consent_provider from public.incidents i
+       join public.projects p on p.id = i.project_id and p.workspace_id = i.workspace_id
+       where i.workspace_id = $1 and i.id = $2 for no key update of i`, [workspaceId, incidentId]);
     if (!incident) throw incidentNotFound();
     if (incident.status === "closed") {
       throw new ProblemError("state_conflict", "This incident is closed, so it cannot be investigated any more.");
     }
-    if (found.kind !== "demo" && !found.ai_allowed) {
-      throw new ProblemError("ai_not_allowed", "AI investigations of connected apps are not available yet.");
-    }
+    if (found.kind !== "demo" && !hasConsent(incident)) throw new ProblemError("ai_not_allowed", AI_OFF);
 
     await db.query(
       "insert into public.investigations (workspace_id, incident_id) values ($1, $2) on conflict (workspace_id, incident_id) do nothing",

@@ -28,7 +28,7 @@ export type AgentDeps = {
   tools: Toolbox;
   model: ChatModel;
   emit: Emit;
-  /** Fails when the run may not use the AI provider any more. Asked before each step in USES_AI. */
+  /** Fails when the run may not use the AI provider any more. Asked before each step in USES_AI, and before each further request in it. */
   requireAi: () => Promise<void>;
   signal?: AbortSignal;
   /** The first attempt of this tool's first call fails, so that visitors can watch the retry. */
@@ -200,6 +200,8 @@ export function collectingSteps(deps: AgentDeps, { prompt: instructions, mustSea
 
     const saved = await store.attempts(callKey);
     for (let attempt = 1; ; attempt++) {
+      // The step has asked already, but the searches before this one took time.
+      await deps.requireAi();
       const event = `tool:${callKey}:${attempt}`;
       await emit({ key: `${event}:started`, type: "tool_started", data: { tool: name, attempt } });
       // A repeated step uses what was saved. Searching again could find something else under the same label.

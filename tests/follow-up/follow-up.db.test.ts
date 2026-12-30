@@ -291,7 +291,7 @@ describe("a question is refused", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const me = await owner();
     const { investigationId } = await investigated(me);
-    await pool().query("update public.projects set kind = 'real', log_retention_days = 7, ai_allowed = true where workspace_id = $1", [me.workspaceId]);
+    await pool().query("update public.projects set kind = 'real', log_retention_days = 7, ai_allowed = true, ai_consent_provider = 'google' where workspace_id = $1", [me.workspaceId]);
     const { id } = await asked(me, investigationId, QUESTION);
     await pool().query("update public.projects set ai_allowed = false where workspace_id = $1", [me.workspaceId]);
     const { model, requests } = scripted(done);

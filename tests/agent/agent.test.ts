@@ -295,12 +295,13 @@ describe("the proposed ticket", () => {
   });
 
   it("ends the run like every other step when AI use was turned off", async () => {
-    let asked = 0;
+    const { model, requests } = scripted(...start);
     const off = new Error("off");
     const requireAi = async () => {
-      if (++asked > 4) throw off;
+      if (requests.length >= 3) throw off;
     };
-    await expect(play(scripted(...start).model, { requireAi })).rejects.toBe(off);
+    await expect(play(model, { requireAi })).rejects.toBe(off);
+    expect(requests).toHaveLength(3);
   });
 });
 

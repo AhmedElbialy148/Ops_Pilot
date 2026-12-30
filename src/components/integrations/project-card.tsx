@@ -7,8 +7,10 @@ import { Time } from "@/components/incidents/badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
+import type { AiProvider } from "@/server/ai/provider";
 import type { Project, ProjectWithKey } from "@/server/projects/projects";
 import { RETENTION, THRESHOLD, WINDOW } from "@/server/projects/vocabulary";
+import { AiUse } from "./ai-use";
 import styles from "./integrations.module.css";
 import { NewKey } from "./new-key";
 import { Field, Problem, Submit } from "./parts";
@@ -17,7 +19,7 @@ import { amount, days, LIST_HEADING, warningsOf } from "./words";
 
 type Result = Partial<Refusal> & { news?: string };
 
-export function ProjectCard({ project, rule }: { project: Project; rule: string }) {
+export function ProjectCard({ project, rule, provider }: { project: Project; rule: string; provider: AiProvider }) {
   const router = useRouter();
   const [newKey, setNewKey] = useState<string | null>(null);
   const real = project.kind === "real";
@@ -53,7 +55,10 @@ export function ProjectCard({ project, rule }: { project: Project; rule: string 
               <dt>Key</dt>
               <dd>{project.key ? <><code>{project.key.prefix}…</code> from <Time at={project.key.createdAt} /></> : "None, so nothing can be received"}</dd>
             </div>
-            <div><dt>AI use</dt><dd>Off. AI investigations of connected apps are not available yet. They will need your consent.</dd></div>
+            <div>
+              <dt>AI use</dt>
+              <dd>{project.aiAllowed ? `On. Investigations and questions send data to ${provider.name}.` : "Off. Nothing of this app is sent to an AI provider."}</dd>
+            </div>
           </>
         )}
       </dl>
@@ -79,6 +84,8 @@ export function ProjectCard({ project, rule }: { project: Project; rule: string 
         setNewKey(null);
         document.getElementById(heading)?.focus();
       }} />}
+
+      {real && <AiUse project={project} provider={provider} heading={heading} />}
 
       <div className={styles.actions}>
         <details>

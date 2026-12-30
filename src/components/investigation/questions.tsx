@@ -154,7 +154,7 @@ export function Questions({ investigationId, loaded, runsLeft, exampleId }: Prop
 }
 
 const REASON: Record<Reason, string> = {
-  ai_not_allowed: "AI use is off for this project: AI investigations of connected apps are not available yet, so its logs are not sent to an AI provider.",
+  ai_not_allowed: "AI use is off for this project, so its logs and your questions are not sent to an AI provider.",
   guest_runs_disabled: "Live questions are off for guests right now.",
   run_limit_reached: "You have used all runs of this demo, so you cannot ask another question.",
   daily_limit_reached: "Today's demo runs are used up. Try again after midnight UTC.",

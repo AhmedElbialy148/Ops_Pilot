@@ -1,4 +1,5 @@
 import "server-only";
+import { hasConsent } from "@/server/ai/provider";
 import { expireProposals } from "@/server/approvals/expiry";
 import type { Session } from "@/server/auth/session";
 import { pool } from "@/server/db/privileged";
@@ -66,7 +67,7 @@ export async function workbench(viewer: Pick<Session, "workspaceId" | "userId" |
   await expireProposals(workspaceId);
   const [{ rows: [about] }, latest] = await Promise.all([
     pool().query(
-      `select i.status, p.kind, p.ai_allowed,
+      `select i.status, p.kind, p.ai_allowed, p.ai_consent_provider,
          (select v.incident_id from public.runs r
           join public.investigations v on v.id = r.investigation_id and v.workspace_id = r.workspace_id
           where r.workspace_id = $1 and r.notices @> $3 limit 1) as example_id
@@ -79,7 +80,7 @@ export async function workbench(viewer: Pick<Session, "workspaceId" | "userId" |
   const current = run && !run.result?.findings.length ? await currentResult(workspaceId, run.investigationId) : null;
   const left = runsLeft(viewer.role, viewer.runsUsed);
   // In the order in which startRun() and askQuestion() refuse. The limit of the day is known only when a run is started.
-  const blocked = about.kind !== "demo" && !about.ai_allowed ? "ai_not_allowed"
+  const blocked = about.kind !== "demo" && !hasConsent(about) ? "ai_not_allowed"
     : left !== null && process.env.GUEST_RUNS_ENABLED !== "on" ? "guest_runs_disabled"
     : left === 0 ? "run_limit_reached"
     : null;

@@ -1,6 +1,7 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import { z } from "zod";
+import { AI_PROVIDER, hasConsent } from "@/server/ai/provider";
 import type { Session } from "@/server/auth/session";
 import { env } from "@/server/db/env";
 import { pool, transaction } from "@/server/db/privileged";
@@ -32,7 +33,10 @@ export type Project = {
   refused: { at: string; limit: "minute" | "day" | "space" } | null;
   /** Open and investigating. */
   activeIncidents: number;
+  /** Whether the owner agreed that data of this app is sent to the AI provider that is used now. The demo shop needs no consent. */
   aiAllowed: boolean;
+  /** The owner agreed to another provider, so AI use is off until they agree again. */
+  aiAskAgain: boolean;
 };
 
 /** The key is in this reply only. It cannot be shown again. */
@@ -52,14 +56,21 @@ const createSchema = z.strictObject({
   errorThreshold: rule.errorThreshold.default(10),
   windowMinutes: rule.windowMinutes.default(5),
 });
-const updateSchema = z.strictObject({ name, logRetentionDays: whole("The days", RETENTION), ...rule }).partial();
+const updateSchema = z.strictObject({
+  name, logRetentionDays: whole("The days", RETENTION), ...rule,
+  aiAllowed: z.boolean("AI use is either true or false."),
+  /** Which provider the notice named that the owner agreed to. */
+  aiProvider: z.string("Name the AI provider."),
+}).partial().refine(({ aiAllowed, aiProvider }) => (aiAllowed === true) === (aiProvider !== undefined), {
+  path: ["aiProvider"], message: "Name the AI provider when you turn AI use on, and only then.",
+});
 const deleteSchema = z.strictObject({ name: z.string("Type the project's name.") });
 
 const projectNotFound = () => new ProblemError("not_found", "Project not found.");
 
 const SELECT = `
   select p.id, p.name, p.kind, p.created_at, p.error_threshold, p.window_minutes, p.log_retention_days, p.key_prefix, p.key_created_at,
-         p.last_log_at, p.ai_allowed, d.logs, d.errors, d.changes, m.refused_at, m.refusal,
+         p.last_log_at, p.ai_allowed, p.ai_consent_provider, d.logs, d.errors, d.changes, m.refused_at, m.refusal,
          (select coalesce(sum(s.bytes), 0) from public.intake_days s
           where s.project_id = p.id and s.day >= today.day - coalesce(p.log_retention_days, 30))::float8 as stored_bytes,
          (select count(*) from public.incidents i
@@ -71,7 +82,7 @@ const SELECT = `
   where p.workspace_id = $1`;
 
 // Column by column, so that the hash of the key can never slip into a reply.
-const toProject = (row: Record<string, any>): Project => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+const toProject = (row: Record<string, any> & Parameters<typeof hasConsent>[0]): Project => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
   id: row.id,
   name: row.name,
   kind: row.kind,
@@ -85,7 +96,8 @@ const toProject = (row: Record<string, any>): Project => ({ // eslint-disable-li
   limits: { logsPerDay: env.projectLogsPerDay(), storedBytes: row.stored_bytes, maxBytes: MAX_PROJECT_BYTES },
   refused: row.refused_at && { at: row.refused_at.toISOString(), limit: row.refusal },
   activeIncidents: row.active,
-  aiAllowed: row.ai_allowed,
+  aiAllowed: row.kind === "real" && hasConsent(row),
+  aiAskAgain: row.kind === "real" && row.ai_allowed && !hasConsent(row),
 });
 
 /** The connected apps by name, and the demo shop last. */
@@ -114,22 +126,39 @@ export async function createProject(owner: Owner, input: unknown): Promise<Proje
   });
 }
 
-/** Changes the name, the rule or the retention. An incident keeps the rule that opened it. */
+/** Changes the name, the rule, the retention or AI use. An incident keeps the rule that opened it. */
 export async function updateProject(owner: Owner, id: string, input: unknown): Promise<Project> {
   requireId(id);
-  const change = parse(updateSchema, input);
-  if (Object.keys(change).length === 0) throw new ProblemError("validation", "Send at least one change.");
+  const { aiAllowed, aiProvider, ...change } = parse(updateSchema, input);
+  const changes = Object.keys(change).length > 0;
+  if (!changes && aiAllowed === undefined) throw new ProblemError("validation", "Send at least one change.");
   return transaction(async (db) => {
-    await lock(db, owner, id, (kind) => kind === "real" || (change.name === undefined && change.logRetentionDays === undefined)
+    await lock(db, owner, id, (kind) => kind === "real" || (change.name === undefined && change.logRetentionDays === undefined && aiAllowed === undefined)
       || "Only the rule of the demo shop can be changed.");
-    await orNameTaken(db.query(
-      `update public.projects set name = coalesce($3, name), log_retention_days = coalesce($4, log_retention_days),
-         error_threshold = coalesce($5, error_threshold), window_minutes = coalesce($6, window_minutes)
-       where workspace_id = $1 and id = $2`,
-      [owner.workspaceId, id, change.name, change.logRetentionDays, change.errorThreshold, change.windowMinutes]));
-    await audit(db, owner, "project_changed", id);
+    if (changes) {
+      await orNameTaken(db.query(
+        `update public.projects set name = coalesce($3, name), log_retention_days = coalesce($4, log_retention_days),
+           error_threshold = coalesce($5, error_threshold), window_minutes = coalesce($6, window_minutes)
+         where workspace_id = $1 and id = $2`,
+        [owner.workspaceId, id, change.name, change.logRetentionDays, change.errorThreshold, change.windowMinutes]));
+      await audit(db, owner, "project_changed", id);
+    }
+    if (aiAllowed !== undefined) await setAiUse(db, owner, id, aiAllowed ? aiProvider! : null);
     return read(db, owner, id);
   });
+}
+
+/** Saves the owner's consent to `provider`, or with null that they took it back. The caller has locked the project. */
+async function setAiUse(db: PoolClient, owner: Owner, id: string, provider: string | null) {
+  // The owner has read about another provider, so this is no consent to the one that is used now.
+  if (provider !== null && provider !== AI_PROVIDER.id) {
+    throw new ProblemError("state_conflict", "The AI provider has changed since you opened this page. Reload it and read the notice again.");
+  }
+  const { rowCount } = await db.query(
+    `update public.projects set ai_allowed = $3, ai_consent_provider = $4
+     where workspace_id = $1 and id = $2 and (ai_allowed, ai_consent_provider) is distinct from ($3::boolean, $4::text)`,
+    [owner.workspaceId, id, provider !== null, provider]);
+  if (rowCount) await audit(db, owner, provider === null ? "ai_use_off" : `ai_use_on:${provider}`, id);
 }
 
 /** Gives the project a new key. The old one, if there is one, stops working before this returns. */

@@ -30,7 +30,7 @@ flowchart TD
 
 - T-015 waits for T-004 (intake function) and T-008 (runs to remove with a project), both from earlier phases.
 - T-015 opens the intake and T-016 adds AI consent on top of it.
-- T-017 is independent of both. It shares `db-migrations` with T-015, so the board runs those two one after the other.
+- T-017 is independent of both. It shares `db-migrations` with T-015, so the board runs those two one after the other. T-016 needs no migration, because its columns exist since T-002, so it can run next to T-017.
 
 ## Integration order
 1. T-015, then `npm run test:db -- intake isolation` (planned).

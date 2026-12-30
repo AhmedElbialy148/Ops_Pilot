@@ -52,7 +52,7 @@ Error codes: `bad_request` 400, `unauthenticated` 401, `workspace_expired` 401, 
 | report | R-12 | `GET /api/incidents/{id}/report.md` | member | own workspace | 200 | 404, 409 | None |
 | list-projects | R-13 | `GET /api/projects` | owner | own workspace | 200 | 403 | None |
 | create-project | R-13 | `POST /api/projects` | owner | own workspace | 201 | 403, 422 | Project; key returned once |
-| update-project | R-13 | `PATCH /api/projects/{id}` | owner | own workspace | 200 | 403, 404, 422 | Name, rule or retention. AI use follows in T-016 |
+| update-project | R-13 | `PATCH /api/projects/{id}` | owner | own workspace | 200 | 403, 404, 409, 422 | Name, rule, retention or AI use |
 | rotate-key | R-13 | `POST /api/projects/{id}/key` | owner | own workspace | 201 | 403, 404 | Old key stops working at once |
 | revoke-key | R-13 | `DELETE /api/projects/{id}/key` | owner | own workspace | 204 | 403, 404 | The key stops working at once, without a new one |
 | delete-project | R-13 | `DELETE /api/projects/{id}` | owner | own workspace | 204 | 403, 404, 422 | Project and its data deleted |
@@ -141,7 +141,7 @@ Location: /api/runs/1b0c5c0e-0e0b-4f0f-8d0a-2f7f6f1f9a10
 | Not signed in | 401 | `unauthenticated` | Start the demo or sign in. |
 | Another workspace's incident | 404 | `not_found` | Incident not found. |
 | Public live runs are off | 403 | `guest_runs_disabled` | Live runs are off. You can still open the sample investigation. |
-| Real project without AI use | 403 | `ai_not_allowed` | AI investigations of connected apps are not available yet. |
+| Real project without AI use | 403 | `ai_not_allowed` | AI use is off for this project. You can turn it on under Integrations. Also when the owner agreed to another provider than the one used now |
 | `simulateFailure` on a real project | 422 | `validation` | Simulated failures work only in the demo shop. |
 | Closed incident | 409 | `state_conflict` | This incident is closed, so it cannot be investigated any more. |
 | Guest has no runs left | 429 | `run_limit_reached` | You have used all 3 demo runs. |
@@ -334,12 +334,13 @@ HTTP/1.1 200 OK
 ## Operations: list-projects, create-project, update-project, rotate-key, revoke-key, delete-project
 
 - **Authorization:** the owner only; a guest gets 403 for every one. A project of another workspace, an unknown ID and an invalid ID get the same 404.
-- **Response allowlist:** `id`, `name`, `kind` (`demo`, `real`), `createdAt`, `errorThreshold`, `windowMinutes`, `logRetentionDays` (null for the demo shop), `key` (`prefix`, `createdAt`, or null without one), `lastLogAt`, `today` (`logs`, `errors`, `changes` since midnight UTC), `limits` (`logsPerDay`, `storedBytes`, `maxBytes`; the bytes are an estimate), `refused` (`at` and `limit`: `minute`, `day` or `space`, when intake refused something in the last 24 hours, otherwise null), `activeIncidents` and `aiAllowed`. The list replies `{ items }`, without pages.
+- **Response allowlist:** `id`, `name`, `kind` (`demo`, `real`), `createdAt`, `errorThreshold`, `windowMinutes`, `logRetentionDays` (null for the demo shop), `key` (`prefix`, `createdAt`, or null without one), `lastLogAt`, `today` (`logs`, `errors`, `changes` since midnight UTC), `limits` (`logsPerDay`, `storedBytes`, `maxBytes`; the bytes are an estimate), `refused` (`at` and `limit`: `minute`, `day` or `space`, when intake refused something in the last 24 hours, otherwise null), `activeIncidents`, `aiAllowed` (the owner agreed that data of this app is sent to the AI provider used now; always false for the demo shop, which needs no consent) and `aiAskAgain` (the owner agreed to another provider, so AI use is off until they agree again). The list replies `{ items }`, without pages.
 - **Create:** `name` (1–100 characters after trimming, unique in the workspace) and `logRetentionDays` (1–30) are required. There is no default for the days. Optional: `errorThreshold` (1–1,000, usually 10) and `windowMinutes` (1–60, usually 5).
 - **Update:** at least one of the same fields. An incident keeps the rule that opened it. Shorter retention deletes older logs within about an hour.
 - **Key:** create-project and rotate-key reply with the project and `newKey`, with `Cache-Control: no-store`. No other reply contains a key, and OpsPilot keeps only its hash. Once rotate-key or revoke-key has replied, a request with the old key stores nothing, even if it was already on its way.
 - **Delete:** send `{ "name" }` with the exact name. Removes logs, incidents, investigations, tickets and agent checkpoints. An active run stops and saves nothing more. If the request breaks off, some logs may be gone and the key is revoked; send it again.
-- **Demo shop:** only its rule can be changed. Its name, retention, key and deletion get 403.
+- **AI use:** `{ "aiAllowed": true, "aiProvider": "google" }` records the owner's consent. `aiProvider` is the provider that the notice named. It is required with `true` and refused otherwise (422). If OpsPilot uses another provider now, the reply is 409 `state_conflict` and nothing is saved. `{ "aiAllowed": false }` turns it off: a run stops before its next request to the AI and keeps its evidence. Repeating either changes nothing.
+- **Demo shop:** only its rule can be changed. Its name, retention, AI use, key and deletion get 403.
 
 ```http
 POST /api/projects HTTP/1.1
@@ -358,7 +359,7 @@ Cache-Control: private, no-store
   "key": { "prefix": "op_live_EXAM", "createdAt": "2026-12-28T10:00:00.000Z" },
   "lastLogAt": null, "today": { "logs": 0, "errors": 0, "changes": 0 },
   "limits": { "logsPerDay": 50000, "storedBytes": 0, "maxBytes": 209715200 },
-  "refused": null, "activeIncidents": 0, "aiAllowed": false, "newKey": "op_live_EXAMPLE" }
+  "refused": null, "activeIncidents": 0, "aiAllowed": false, "aiAskAgain": false, "newKey": "op_live_EXAMPLE" }
 ```
 
 ## Operation: ingest-logs

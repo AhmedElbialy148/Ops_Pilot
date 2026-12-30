@@ -150,7 +150,7 @@ describe("what the investigation panel starts from", () => {
     expect(await load(guest, incidentId)).toMatchObject({ blocked: null, runsLeft: null });
     await pool().query("update public.projects set kind = 'real', log_retention_days = 7 where workspace_id = $1", [guest.workspaceId]);
     expect(await load(guest, incidentId)).toMatchObject({ blocked: "ai_not_allowed", demo: false });
-    await pool().query("update public.projects set ai_allowed = true where workspace_id = $1", [guest.workspaceId]);
+    await pool().query("update public.projects set ai_allowed = true, ai_consent_provider = 'google' where workspace_id = $1", [guest.workspaceId]);
     expect(await blocked()).toBeNull();
     await pool().query("update public.incidents set status = 'closed', closed_at = now() where id = $1", [incidentId]);
     expect(await load(guest, incidentId)).toMatchObject({ blocked: "state_conflict", questions: { blocked: null } });

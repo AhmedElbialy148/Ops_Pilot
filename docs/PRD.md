@@ -1,6 +1,6 @@
 # OpsPilot — Product requirements
 
-Status: R-01 to R-10, R-12, R-11 (without uploads), R-13 (without AI use), R-14 (without deletion) and R-15 are built; the rest is planned
+Status: R-01 to R-10, R-12, R-11 (without uploads), R-13, R-14 (without deletion) and R-15 are built; the rest is planned
 Discovery: [DISCOVERY.md](DISCOVERY.md)
 
 ## Problem and outcome

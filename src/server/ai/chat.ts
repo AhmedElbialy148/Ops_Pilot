@@ -115,16 +115,18 @@ function problemOf(
 
 /**
  * Asks up to three times while the provider is overloaded, silent or gives no usable reply. `attempts` can lower that.
- * Fails with a ChatError, or with the reason of `signal` when the caller stops it.
+ * Fails with a ChatError, or with the reason of `signal` when the caller stops it. `requireAi` is asked before each repeat,
+ * because AI use can be turned off during a pause.
  */
 export async function askModel(
   model: ChatModel,
   request: Omit<ChatRequest, "signal">,
-  { attempts, signal, timing = TIMING }: { attempts: number; signal?: AbortSignal; timing?: Timing },
+  { attempts, signal, requireAi, timing = TIMING }: { attempts: number; signal?: AbortSignal; requireAi?: () => Promise<void>; timing?: Timing },
 ): Promise<ChatReply & Spent> {
   const reported: TokenCount[] = [];
   for (let calls = 1; ; calls++) {
     signal?.throwIfAborted();
+    if (calls > 1) await requireAi?.();
     const limit = AbortSignal.any([AbortSignal.timeout(timing.attemptMs), ...(signal ? [signal] : [])]);
     let code: ChatFailure | null;
     try {

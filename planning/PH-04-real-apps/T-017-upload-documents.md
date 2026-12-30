@@ -1,17 +1,17 @@
 ---
 id: T-017
 title: The owner adds runbooks for their own apps
-status: pending
+status: assigned
 kind: feature
 requirements: ["R-11"]
 depends_on: ["T-006"]
 reads: ["docs/API.md","src/server/auth"]
-writes: ["supabase/migrations","src/server/knowledge","src/app/api/documents","src/app/(console)/knowledge","tests/uploads","package.json","package-lock.json","tests/access/fixtures.ts"]
+writes: ["supabase/migrations","supabase/config.toml","src/server/knowledge","src/server/storage","src/server/db","src/app/api/documents","src/app/(console)/knowledge","src/components/knowledge","tests/uploads","tests/knowledge","tests/access","tests/smoke","package.json","package-lock.json","next.config.ts",".env.example","README.md","docs/API.md","docs/DATABASE.md","docs/ARCHITECTURE.md"]
 resources: ["db-migrations","lockfile"]
-owner: null
-attempt: 0
+owner: impl-T-017-a1
+attempt: 1
 budget: 3
-base: null
+base: 93b3daa
 ---
 # T-017 — The owner adds runbooks for their own apps
 
@@ -42,3 +42,4 @@ flowchart TD
 Revert the commit. Uploaded documents can be deleted without affecting the shared library.
 
 ## Evidence
+- Note: 2026-12-28 claimed by impl-T-017-a1 at @93b3daa (attempt 1/3) by coord-20261227-1317-afe9

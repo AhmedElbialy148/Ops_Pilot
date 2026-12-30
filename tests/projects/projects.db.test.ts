@@ -95,7 +95,7 @@ describe("a project", () => {
     expect(project).toEqual({
       id: expect.any(String), name: "My shop", kind: "real", createdAt: expect.any(String), errorThreshold: 10, windowMinutes: 5, logRetentionDays: 3,
       key: { prefix: newKey.slice(0, 12), createdAt: expect.any(String) }, lastLogAt: null, today: { logs: 0, errors: 0, changes: 0 },
-      limits: { logsPerDay: 50_000, storedBytes: 0, maxBytes: 200 * 1024 * 1024 }, refused: null, activeIncidents: 0, aiAllowed: false,
+      limits: { logsPerDay: 50_000, storedBytes: 0, maxBytes: 200 * 1024 * 1024 }, refused: null, activeIncidents: 0, aiAllowed: false, aiAskAgain: false,
     });
     expect(await readProject(me, project.id)).toEqual(project);
     expect(await audits(me, project.id)).toEqual([{ action: "project_created", actor_id: me.userId }]);
@@ -183,7 +183,7 @@ it("the demo shop's rule can be changed by the owner, and nothing else", async (
  */
 async function turnReal(member: Guest, name = "Real app"): Promise<string> {
   const id = await demoOf(member);
-  await pool().query("update public.projects set kind = 'real', name = $2, log_retention_days = 7, ai_allowed = true where id = $1", [id, name]);
+  await pool().query("update public.projects set kind = 'real', name = $2, log_retention_days = 7, ai_allowed = true, ai_consent_provider = 'google' where id = $1", [id, name]);
   await pool().query("insert into public.projects (workspace_id, name, kind) values ($1, 'Demo shop', 'demo')", [member.workspaceId]);
   return id;
 }
@@ -366,7 +366,7 @@ describe("deleting a project while its tickets are moved", () => {
 });
 
 describe("incidents of a connected app", () => {
-  it("name their project everywhere, can be listed by project, and cannot be investigated yet", async () => {
+  it("name their project everywhere, can be listed by project, and cannot be investigated without consent", async () => {
     const me = await owner();
     const app = await connected(me, { name: "My shop" });
     await ingest(app.newKey, { batchId: "a", logs: makeLogs(10) });
@@ -393,7 +393,7 @@ describe("incidents of a connected app", () => {
     expect(activity.map(({ incident }) => incident.project)).toEqual([demo, real]);
 
     const refused = await answer(await as(me).start(items[1].id));
-    expect(refused).toMatchObject({ status: 403, body: { code: "ai_not_allowed", detail: "AI investigations of connected apps are not available yet." } });
+    expect(refused).toMatchObject({ status: 403, body: { code: "ai_not_allowed", detail: "AI use is off for this project. You can turn it on under Integrations." } });
     expect(await countIn("runs", "workspace_id", me.workspaceId)).toBe(0);
     const run = await (await as(me).start(demoIncident)).json();
     expect((await readRun(me, run.id)).status).toBe("queued");

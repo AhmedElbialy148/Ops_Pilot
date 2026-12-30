@@ -14,7 +14,7 @@
 .facts dt { color: var(--text-muted); font-size: 12px; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 
-.warnings, .warning p {
+.warnings, .warning p, .askAgain {
   margin: 0;
   padding: 10px 14px;
   border: 1px solid var(--warning-border);
@@ -34,7 +34,13 @@
 .actions summary:hover, .key summary:hover { background: var(--surface-selected); }
 .actions form, .key details > div { padding: 14px; border-top: 1px solid var(--border); }
 
+.actions .bare { padding: 0; border: 0; }
+
 .form { max-width: 560px; }
+.form .points { font-size: 13px; }
+
+.agree { display: flex; gap: 10px; align-items: start; padding: 4px 0; font-size: 13px; cursor: pointer; }
+.agree input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent-strong); }
 .form p { font-size: 13px; }
 
 .field { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
@@ -70,6 +76,8 @@
 
 .pending { cursor: progress; opacity: 0.55; }
 .news { color: var(--success); font-size: 13px; }
+/* Keeps its place in the document, so that it is announced, without a gap in the layout. */
+.news:empty { position: absolute; }
 .error { color: var(--danger); font-size: 13px; }
 .error:empty { display: none; }
 

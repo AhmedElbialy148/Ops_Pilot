@@ -8,6 +8,7 @@ import styles from "@/components/integrations/integrations.module.css";
 import { ProjectCard } from "@/components/integrations/project-card";
 import { LIST_HEADING } from "@/components/integrations/words";
 import { Panel } from "@/components/ui/panel";
+import { AI_PROVIDER } from "@/server/ai/provider";
 import { requirePageSession } from "@/server/auth/session";
 import { describeRule } from "@/server/intake/intake";
 import { listProjects } from "@/server/projects/projects";
@@ -36,7 +37,7 @@ async function Apps({ workspaceId }: { workspaceId: string }) {
   const projects = await listProjects({ workspaceId });
   const apps = projects.filter(({ kind }) => kind === "real");
   const card = (project: (typeof projects)[number]) => (
-    <li key={project.id}><ProjectCard project={project} rule={describeRule(project.errorThreshold, project.windowMinutes)} /></li>
+    <li key={project.id}><ProjectCard project={project} rule={describeRule(project.errorThreshold, project.windowMinutes)} provider={AI_PROVIDER} /></li>
   );
   return (
     <>
