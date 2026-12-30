@@ -13,7 +13,7 @@ flowchart LR
   PH01["PH-01 Detected incident (T-001 to T-005)"] --> PH02["PH-02 Cited investigation (T-006 to T-011)"]
   PH02 --> PH03["PH-03 Approved tickets (T-012 to T-014)"]
   PH02 --> PH04["PH-04 Real apps (T-015 to T-017)"]
-  PH03 --> PH05["PH-05 Public demo (T-018 to T-020)"]
+  PH03 --> PH05["PH-05 Public demo (T-018 to T-021)"]
   PH04 -. "exit check before T-020" .-> PH05
 ```
 
@@ -39,9 +39,9 @@ Key takeaway: detection comes first, then trust in the agent. Tickets and real a
 | D-08 | Demo shop plus real apps | decided | R-03, R-13; T-004, T-015 |
 | D-09 | Vercel hosting | defaulted-reversible | T-003, T-008 |
 | D-20 | Owner signs in with email and password | defaulted-reversible | T-002 |
-| D-17 | Log retention chosen per real app | deferred to PH-04 | T-015 |
-| D-18 | AI use on real logs is off until turned on | deferred to PH-04 | T-016 |
-| D-19 | Which real app comes first | deferred to PH-04 | PH-04 exit |
+| D-17 | Real app logs are kept 7 days unless changed | decided | T-015 |
+| D-18 | Real logs may go to the AI, once turned on for the app | decided | T-016 |
+| D-19 | No real app yet; the example app stands in | decided | PH-04 exit |
 
 The full list, including the other defaults, is in [DISCOVERY.md](../docs/DISCOVERY.md#decisions).
 

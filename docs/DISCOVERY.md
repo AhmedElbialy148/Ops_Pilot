@@ -55,9 +55,9 @@ Key takeaway: detection is real, the shop is simulated, and nothing is created w
 | D-15 | Approval lifetime | 24 hours | defaulted-reversible | Configuration value | R-09 |
 | D-16 | Who starts an investigation? | A person; detection alone never spends AI usage | defaulted-reversible | Automatic start can be added later behind a limit | R-05 |
 | D-20 | How does the owner sign in? | Email and password, for one account created by a setup command | defaulted-reversible | Ownership is tied to that account's ID, not to an email address. An email link or GitHub sign-in can replace the password without changing data | R-02 |
-| D-17 | How long are a real app's logs kept? | The owner must choose 1–30 days when connecting the app; there is no default | deferred | Decide when connecting the first real app in PH-04 | R-13 |
-| D-18 | May a real app's logs be sent to the AI provider? | Off for each real app until the owner turns it on | deferred | Google may use content sent to the free tier to improve its products. Detection works without AI. Decide in PH-04 | R-13 |
-| D-19 | Which real app is connected first? | Not chosen | deferred | The intake accepts plain HTTP and JSON, so the choice does not change the design. Decide before the PH-04 exit check | R-13 |
+| D-17 | How long are a real app's logs kept? | 7 days, as the starting value; the owner can choose 1–30 for each app | decided | Covers a weekend and keeps the free database small | R-13 |
+| D-18 | May a real app's logs be sent to the AI provider? | Yes. It stays a switch for each app that is off until the owner turns it on | decided | Google may use content sent to the free tier to improve its products, and people may read it. Known secrets are masked first | R-13 |
+| D-19 | Which real app is connected first? | None for now. The example app in `examples/send-logs` stands in for one | decided | It runs as a separate program and sends its logs in the documented way. Connecting a real app later needs no change to OpsPilot | R-13 |
 
 ## Assumptions
 
@@ -73,7 +73,7 @@ Key takeaway: detection is real, the shop is simulated, and nothing is created w
 
 ## Open questions
 
-None block planning or PH-01 to PH-03. The launch model (D-02) blocks turning on public live runs in PH-05. D-17, D-18 and D-19 must be answered while connecting a real app in PH-04.
+None block planning or PH-01 to PH-03. The launch model (D-02) blocks turning on public live runs in PH-05. No real app has been connected yet (D-19).
 
 ## MVP boundary
 

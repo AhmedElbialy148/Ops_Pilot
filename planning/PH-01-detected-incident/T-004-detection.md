@@ -11,7 +11,7 @@ resources: ["db-migrations"]
 owner: null
 attempt: 1
 budget: 3
-base: b8fa838
+base: 67b2ec5
 ---
 # T-004 — Breaking the demo shop opens one incident
 
@@ -42,7 +42,7 @@ flowchart TD
 Revert the commit. Logs and incidents created by the demo can be deleted with their workspace.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-004-a1 at @b8fa838 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-004-a1 at @67b2ec5 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 runs alone; T-005 needs its tables
 - Note: 2026-12-27 result accepted; 7 review findings fixed in b48f96c
 - Tests: passed @b48f96c — test 107, test:db 84, test:e2e 34 passed; lint, typecheck, build clean; 0 failed, 0 skipped

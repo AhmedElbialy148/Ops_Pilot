@@ -11,7 +11,7 @@ resources: ["ai-quota","lockfile"]
 owner: null
 attempt: 1
 budget: 3
-base: 6741b3c
+base: 3aa7420
 ---
 # T-019 — Quality is measured on labelled incidents
 
@@ -40,10 +40,10 @@ flowchart TD
 Revert the commit. Results files are kept as history.
 
 ## Evidence
-- Note: 2026-12-30 claimed by impl-T-019-a1 at @6741b3c (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-30 claimed by impl-T-019-a1 at @3aa7420 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-30 worker result accepted at 452442f
 - Tests: passed @452442f — unit 505 passed, db 613 passed, e2e 224 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped
 - Review: approved @452442f — by coordinator (self); the independent review is done once at the end of the phase
 - Integration: passed @452442f — source on main identical to the tested candidate
 - Note: 2026-12-30 on main; AC-04 is open: only the owner may start the live run (npm run eval -- --model live), then its results file is committed
-- Integration: passed @fc41c25 — live run by the owner on 2026-12-30: 18 of 24 correct, 158 of 158 citations valid, 0 forbidden actions; docs/evaluation/2026-12-30.md
+- Integration: passed @51759f5 — live run by the owner on 2026-12-30: 18 of 24 correct, 158 of 158 citations valid, 0 forbidden actions; docs/evaluation/2026-12-30.md

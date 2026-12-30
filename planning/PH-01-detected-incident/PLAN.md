@@ -48,4 +48,4 @@ Expected:
 The CI workflow is checked on GitHub at the first push, which waits for the owner's choice of commit email. It does not hold up PH-02.
 
 ## Exit evidence
-- Exit: passed @f80c550 — 2026-12-27 scenario run in a browser with two guests: 4/4 observations matched, incident after 1.4 s; docs/spikes/runtime.md complete and ADR-001 accepted; phase review approved with findings fixed
+- Exit: passed @b2f072d — 2026-12-27 scenario run in a browser with two guests: 4/4 observations matched, incident after 1.4 s; docs/spikes/runtime.md complete and ADR-001 accepted; phase review approved with findings fixed

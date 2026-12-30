@@ -11,7 +11,7 @@ resources: ["db-migrations","lockfile"]
 owner: null
 attempt: 1
 budget: 3
-base: 9090639
+base: 28b82e5
 ---
 # T-006 — Members find runbook passages by words or meaning
 
@@ -44,7 +44,7 @@ flowchart TD
 Revert the commit. The library can be rebuilt from `content/library`.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-006-a1 at @9090639 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-006-a1 at @28b82e5 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 first task in PH-02
 - Note: 2026-12-27 worker result accepted at 1e51390
 - Tests: passed @1e51390 — unit 135 passed, db 181 passed, e2e 68 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped

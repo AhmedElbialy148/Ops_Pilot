@@ -11,7 +11,7 @@ resources: []
 owner: null
 attempt: 1
 budget: 3
-base: d02c1f2
+base: c29bdec
 ---
 # T-011 — Members inspect how a run worked
 
@@ -38,7 +38,7 @@ flowchart TD
 Revert the commit. This task only reads data.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-011-a1 at @d02c1f2 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-011-a1 at @c29bdec (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 in parallel with T-009; shared local database without resets, own ports
 - Note: 2026-12-27 worker result accepted at 6655ef7
 - Tests: passed @6655ef7 — unit 178 passed, db 318 passed, e2e 84 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped

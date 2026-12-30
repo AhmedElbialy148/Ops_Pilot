@@ -11,7 +11,7 @@ resources: ["db-migrations"]
 owner: null
 attempt: 1
 budget: 3
-base: 5986738
+base: c90f4c8
 ---
 # T-008 — Runs start once, stream progress and survive a stopped server
 
@@ -48,7 +48,7 @@ flowchart TD
 Set `GUEST_RUNS_ENABLED` to off to stop guest runs, or revert the commit. Unfinished runs can be marked failed; evidence is kept.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-008-a1 at @5986738 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-008-a1 at @c90f4c8 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 runs alone; T-009 and T-011 follow in parallel
 - Note: 2026-12-27 worker result accepted at 3035da2
 - Tests: passed @3035da2 — unit 172 passed, db 310 passed, e2e 70 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped

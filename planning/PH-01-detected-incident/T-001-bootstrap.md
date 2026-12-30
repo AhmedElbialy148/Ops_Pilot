@@ -11,7 +11,7 @@ resources: ["lockfile"]
 owner: null
 attempt: 1
 budget: 3
-base: ffe4184
+base: 6abf423
 ---
 # T-001 — The empty app starts, and its checks run
 
@@ -39,7 +39,7 @@ Nothing: this is the first task.
 Revert the commit. No data exists.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-001-a1 at @ffe4184 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-001-a1 at @6abf423 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 built in the main checkout; runs alone
 - Note: 2026-12-27 candidate 4a3570c; fresh clone of 7d582e5 installed and started
 - Tests: passed @4a3570c — lint, typecheck, build; test 6 passed; test:db 5 passed; perf 1 passed; test:e2e 4 passed; 0 failed, 0 skipped

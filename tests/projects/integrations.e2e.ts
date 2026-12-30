@@ -17,9 +17,10 @@ test("the owner connects an app, and its errors open one incident under its name
   await expectUsable(page);
   await shot(page, info.project.name, "1-empty");
 
-  // Without a choice of days nothing is created.
+  // It suggests a week. Without any days nothing is created.
   await connectForm(page).getByLabel("Name of the app").fill("My shop");
-  await expect(connectForm(page).getByLabel("Days to keep its logs")).toHaveValue("");
+  await expect(connectForm(page).getByLabel("Days to keep its logs")).toHaveValue("7");
+  await connectForm(page).getByLabel("Days to keep its logs").fill("");
   await connectForm(page).getByRole("button", { name: "Create project and key" }).click();
   await expect(connectForm(page).getByLabel("Days to keep its logs")).toBeFocused();
   // OpsPilot's own answer, with what was typed still there.

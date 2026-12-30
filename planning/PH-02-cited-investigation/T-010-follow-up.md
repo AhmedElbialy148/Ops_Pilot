@@ -11,7 +11,7 @@ resources: ["db-migrations"]
 owner: null
 attempt: 1
 budget: 3
-base: d2792c5
+base: 71c0bf9
 ---
 # T-010 — Members ask follow-up questions about an incident
 
@@ -40,7 +40,7 @@ flowchart TD
 Revert the commit. Saved answers remain as completed runs.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-010-a1 at @d2792c5 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-010-a1 at @71c0bf9 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 last task in PH-02
 - Note: 2026-12-27 worker result accepted at efba375
 - Tests: passed @efba375 — unit 195 passed, db 354 passed, e2e 126 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped

@@ -134,7 +134,7 @@ function Settings({ project }: { project: Project }) {
       {project.kind === "real" && (
         <>
           <Field {...field("name")} label="Name of the app" maxLength={100} autoComplete="off" />
-          <Field {...field("days")} label="Days to keep its logs" type="number" {...RETENTION} />
+          <Field {...field("days")} label="Days to keep its logs" type="number" min={RETENTION.min} max={RETENTION.max} />
         </>
       )}
       {/* Always present, so that screen readers announce what appears in it. */}

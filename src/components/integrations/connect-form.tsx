@@ -10,7 +10,7 @@ import { NewKey } from "./new-key";
 import { Field, Problem, Submit } from "./parts";
 import { send, type Refusal } from "./send";
 
-const EMPTY = { name: "", days: "", errors: "10", minutes: "5" };
+const EMPTY = { name: "", days: String(RETENTION.usual), errors: "10", minutes: "5" };
 
 /** Creates a project, then shows its key in place of the form. */
 export function ConnectForm({ isFirst }: { isFirst: boolean }) {

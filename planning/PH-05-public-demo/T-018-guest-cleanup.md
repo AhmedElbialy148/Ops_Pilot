@@ -11,7 +11,7 @@ resources: ["db-migrations"]
 owner: null
 attempt: 1
 budget: 3
-base: 6741b3c
+base: 3aa7420
 ---
 # T-018 — Expired guest data is deleted automatically
 
@@ -48,7 +48,7 @@ flowchart TD
 Disable the scheduled job. Data already deleted cannot be restored, so AC-02 must pass before the job is enabled in production.
 
 ## Evidence
-- Note: 2026-12-30 claimed by impl-T-018-a1 at @6741b3c (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-30 claimed by impl-T-018-a1 at @3aa7420 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-30 worker result accepted at 931dc67
 - Tests: passed @931dc67 — unit 414 passed, db 597 passed, e2e 224 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped
 - Review: approved @931dc67 — by coordinator (self); the independent review is done once at the end of the phase

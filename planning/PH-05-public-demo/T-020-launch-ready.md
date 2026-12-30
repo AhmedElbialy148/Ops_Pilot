@@ -4,7 +4,7 @@ title: A stranger can try, run and understand the project
 status: pending
 kind: integration
 requirements: ["R-01","R-05","R-14","R-16"]
-depends_on: ["T-011","T-013","T-014","T-018","T-019"]
+depends_on: ["T-011","T-013","T-014","T-018","T-019","T-021"]
 reads: ["docs","src"]
 writes: ["README.md","docs/threat-model.md","docs/release-checklist.md","tests/journey","src/app/page.tsx","src/components/tour"]
 resources: []
@@ -26,12 +26,13 @@ flowchart TD
 ```
 
 ## Why it waits
-- PH-04's exit check, with a real app of the owner. The board does not check this.
+- PH-04's exit check, with the example app in place of a real one. The board does not check this.
 - T-011: the trace screen that the guided path visits.
 - T-013: the ticket views at the end of the journey.
 - T-014: the exported report shown in the README.
 - T-018: automatic deletion, required before strangers are invited.
-- T-019: the measured figures that the README quotes.
+- T-019: the measurement that the README quotes.
+- T-021: the final behaviour and its figures.
 
 ## Acceptance
 - [ ] AC-01 R-01 R-05 One browser test enters as a guest, breaks the shop, investigates, opens a citation, approves, moves the ticket on the board and exports the report. Check: `npm run test:e2e -- journey` (planned)

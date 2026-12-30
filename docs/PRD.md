@@ -252,9 +252,9 @@ Key takeaway: refusals change nothing, and an interruption loses at most the ste
 | ID | Question | Options | Blocks | Owner |
 |---|---|---|---|---|
 | D-02 | Which model serves the public demo? | Cheap paid model; free Gemini with live runs blocked in restricted regions | Turning on public live runs, not the build | Owner |
-| D-17 | How long are real app logs kept? | 1–30 days, chosen per app | Connecting a real app | Owner |
-| D-18 | May a real app's logs go to the AI provider? | Off; on after choosing a provider with suitable data terms | AI investigation of that app | Owner |
-| D-19 | Which real app comes first? | Any app that can send HTTP | PH-04 exit check | Owner |
+| D-17 | How long are real app logs kept? | 1–30 days, chosen per app; the form suggests 7 | Decided | Owner |
+| D-18 | May a real app's logs go to the AI provider? | Yes, once the owner turns it on for that app | Decided | Owner |
+| D-19 | Which real app comes first? | None for now; the example app stands in | Decided | Owner |
 
 ## Decision history
 

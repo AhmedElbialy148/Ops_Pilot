@@ -11,7 +11,7 @@ resources: ["db-migrations"]
 owner: null
 attempt: 1
 budget: 3
-base: 549e752
+base: 4d4fc8e
 ---
 # T-002 — Guests and the owner enter isolated workspaces
 
@@ -44,7 +44,7 @@ flowchart TD
 Revert the commit and reset the local database. After launch, use a forward migration.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-002-a1 at @549e752 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-002-a1 at @4d4fc8e (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 parallel with T-003; no shared files or database
 - Note: 2026-12-27 result accepted; reviewer findings fixed in fa8a4ed and 01e3ae9; writes widened for src/proxy.ts, src/server/db and the error page, no live conflict
 - Tests: passed @01e3ae9 — test 21, test:db 38, test:e2e 28 passed; lint, typecheck, build clean; 0 failed, 0 skipped

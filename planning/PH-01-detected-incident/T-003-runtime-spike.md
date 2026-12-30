@@ -11,7 +11,7 @@ resources: []
 owner: null
 attempt: 2
 budget: 3
-base: f80c550
+base: b2f072d
 ---
 # T-003 — Decide whether runs can resume on the free hosting setup
 
@@ -41,12 +41,12 @@ flowchart TD
 Delete `spikes/runtime`. The written record stays.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-003-a1 at @549e752 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-003-a1 at @4d4fc8e (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 parallel with T-002; uses its own Supabase stack on ports 554xx
 - Reason: 2026-12-27 blocked from in_progress — AC-03 needs the owner's Gemini key and AC-04 a hosted Supabase project, both in .env.spike. AC-01 and AC-02 pass on the local pooler; see docs/spikes/runtime.md
 - Reason: 2026-12-27 unblocked — Gemini key provided; hosted database checks moved before the first deployment (T-020)
-- Note: 2026-12-27 claimed by impl-T-003-a2 at @f80c550 (attempt 2/3) by coord-20261227-1317-afe9
-- Tests: n/a @f80c550 — spike; results in docs/spikes/runtime.md
-- Review: approved @f80c550 — by coordinator (self); conclusions match the recorded output
+- Note: 2026-12-27 claimed by impl-T-003-a2 at @b2f072d (attempt 2/3) by coord-20261227-1317-afe9
+- Tests: n/a @b2f072d — spike; results in docs/spikes/runtime.md
+- Review: approved @b2f072d — by coordinator (self); conclusions match the recorded output
 - Note: 2026-12-27 scripts and record added on main; not shipped with the app
-- Integration: passed @f80c550 — record complete; hosted items marked not tested
+- Integration: passed @b2f072d — record complete; hosted items marked not tested

@@ -11,7 +11,7 @@ resources: ["db-migrations"]
 owner: null
 attempt: 1
 budget: 3
-base: ec0d7c2
+base: a46dd23
 ---
 # T-012 — A person's approval creates exactly one ticket
 
@@ -47,7 +47,7 @@ flowchart TD
 Revert the commit. Paused runs can be marked failed, and created tickets remain valid.
 
 ## Evidence
-- Note: 2026-12-28 claimed by impl-T-012-a1 at @ec0d7c2 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-28 claimed by impl-T-012-a1 at @a46dd23 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-28 runs alone; T-013 and T-014 follow in parallel
 - Note: 2026-12-28 worker result accepted at fca8372
 - Tests: passed @fca8372 — unit 237 passed, db 435 passed, e2e 152 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped

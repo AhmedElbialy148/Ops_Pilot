@@ -11,7 +11,7 @@ resources: []
 owner: null
 attempt: 1
 budget: 3
-base: 1969bca
+base: 103e83c
 ---
 # T-014 — Members export an incident report
 
@@ -39,7 +39,7 @@ flowchart TD
 Revert the commit. No stored data changes.
 
 ## Evidence
-- Note: 2026-12-28 claimed by impl-T-014-a1 at @1969bca (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-28 claimed by impl-T-014-a1 at @103e83c (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-28 T-013 and T-014 in parallel on the test stack opspilot-t012, no resets
 - Note: 2026-12-28 worker result accepted at a89431a
 - Tests: passed @a89431a — unit 268 passed, db 449 passed, e2e 158 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped

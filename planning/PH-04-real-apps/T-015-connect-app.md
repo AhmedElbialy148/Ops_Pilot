@@ -11,7 +11,7 @@ resources: ["db-migrations"]
 owner: null
 attempt: 1
 budget: 3
-base: 8ec87e6
+base: 41fa0a0
 ---
 # T-015 — The owner connects a real app and its failures open incidents
 
@@ -48,7 +48,7 @@ flowchart TD
 Revoke the project's key to stop intake at once, or revert the commit. Deleting a project removes its logs permanently.
 
 ## Evidence
-- Note: 2026-12-28 claimed by impl-T-015-a1 at @8ec87e6 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-28 claimed by impl-T-015-a1 at @41fa0a0 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-28 PH-04 needs PH-02 only; runs beside the PH-03 review
 - Note: 2026-12-28 worker result accepted at 1af0f9a
 - Tests: passed @1af0f9a — unit 389 passed, db 530 passed, e2e 208 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped

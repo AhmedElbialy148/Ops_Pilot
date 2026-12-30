@@ -37,14 +37,14 @@ flowchart TD
 2. T-016, then T-017, with the full suite after each.
 
 ## Exit check
-Setup: the owner chooses the first real app (D-19) and its log retention (D-17). OpsPilot must be reachable from that app: both run locally, or the owner approves a private deployment.
-Scenario: connect the app with the example client, cause a deliberate harmless failure in it, and try to investigate with AI use off. If the owner decides to allow AI use (D-18), turn it on and investigate again. Then rotate the key and let the app send with the old one.
+Setup: the owner has no real app to connect yet (D-19, decided on 2026-12-30), so the example app from `examples/send-logs` stands in. It runs as a separate program on the same computer and keeps its logs for 7 days (D-17). This shows that the connection works, not that OpsPilot has handled a real app.
+Scenario: connect the app with the example client, cause a deliberate harmless failure in it, and try to investigate with AI use off. Turn AI use on (allowed by D-18) and investigate again. Then rotate the key and let the app send with the old one.
 Expected:
 1. "Last log received" updates, and one incident opens for the real failure.
 2. With AI use off, the investigation is refused with the reason, and no provider call is recorded.
-3. If AI use was turned on, the findings cite only that app's logs and changes. If not, this is recorded as not exercised with real data.
+3. With AI use on, the findings cite only that app's logs and changes. If the recorded AI is used, this is noted.
 4. The old key gets 401, and the app keeps working normally.
 5. A secret deliberately written to one log is masked in OpsPilot.
 
 ## Exit evidence
-- Review: approved @2b605a6 — independent, 0 blocking; F-1 to F-5 and F-7 fixed @f287f01, F-6 moved to T-018 AC-11
+- Review: approved @85af9ea — independent, 0 blocking; F-1 to F-5 and F-7 fixed @f287f01, F-6 moved to T-018 AC-11

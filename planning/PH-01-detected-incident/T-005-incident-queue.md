@@ -11,7 +11,7 @@ resources: []
 owner: null
 attempt: 1
 budget: 3
-base: 054b905
+base: 247b841
 ---
 # T-005 — Members browse incidents and change their status
 
@@ -42,7 +42,7 @@ flowchart TD
 Revert the commit. Stored incidents are unaffected.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-005-a1 at @054b905 (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-005-a1 at @247b841 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 last build task in PH-01
 - Note: 2026-12-27 result accepted; 3 review findings fixed and browser workers capped at 4 in 21f2bd5
 - Tests: passed @21f2bd5 — test 108, test:db 132, test:e2e 56, perf 2 passed; lint, typecheck, build clean; 0 failed, 0 skipped

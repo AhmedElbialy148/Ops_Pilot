@@ -292,4 +292,4 @@ Last reversible step: before `20261230120000_guest_cleanup.sql` is applied where
 
 | ID | Question | Blocks | Default if unanswered |
 |---|---|---|---|
-| D-17 | Retention for each real app | Creating that project | None; the owner must choose |
+| D-17 | Retention for each real app | decided | The form suggests 7 days; the owner can choose 1–30 |

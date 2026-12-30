@@ -11,7 +11,7 @@ resources: ["db-migrations","lockfile"]
 owner: null
 attempt: 1
 budget: 3
-base: 93b3daa
+base: d424c66
 ---
 # T-017 — The owner adds runbooks for their own apps
 
@@ -42,7 +42,7 @@ flowchart TD
 Revert the commit. Uploaded documents can be deleted without affecting the shared library.
 
 ## Evidence
-- Note: 2026-12-28 claimed by impl-T-017-a1 at @93b3daa (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-28 claimed by impl-T-017-a1 at @d424c66 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-30 worker result accepted at da76538
 - Tests: passed @da76538 — unit 407 passed, db 574 passed, e2e 218 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped
 - Review: approved @da76538 — by coordinator (self); the independent review is done once at the end of the phase

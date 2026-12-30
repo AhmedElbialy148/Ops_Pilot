@@ -11,7 +11,7 @@ resources: []
 owner: null
 attempt: 1
 budget: 3
-base: 93b3daa
+base: d424c66
 ---
 # T-016 — Real app logs reach the AI provider only with the owner's consent
 
@@ -40,7 +40,7 @@ flowchart TD
 Turn AI use off for the project, or revert the commit. Data already sent to a provider cannot be recalled.
 
 ## Evidence
-- Note: 2026-12-28 claimed by impl-T-016-a1 at @93b3daa (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-28 claimed by impl-T-016-a1 at @d424c66 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-30 worker result accepted at e4958e9
 - Tests: passed @e4958e9 — unit 389 passed, db 548 passed, e2e 212 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped
 - Review: approved @e4958e9 — by coordinator (self); the independent review is done once at the end of the phase

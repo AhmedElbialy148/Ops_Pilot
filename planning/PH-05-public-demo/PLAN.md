@@ -22,6 +22,7 @@ flowchart TD
   T018["T-018"]
   T019["T-019"]
   T020["T-020"]
+  T021["T-021"]
   T012 --> T018
   T015 --> T018
   T017 --> T018
@@ -31,16 +32,20 @@ flowchart TD
   T014 --> T020
   T018 --> T020
   T019 --> T020
+  T021 --> T020
+  T019 --> T021
 ~~~
 <!-- /dag -->
 
 - PH-04 is built and reviewed, but its exit check needs a real app that the owner chooses. T-018 and T-019 do not depend on that check, so since 2026-12-30 they may start before it. **T-020 may not start before PH-04's exit has passed.**
 - T-018 (deletion) and T-019 (measurement) are independent and join at T-020, which also needs the finished screens from earlier phases.
+- T-021 improves what T-019 measured, so that T-020 describes the final behaviour.
 
 ## Integration order
 1. T-018, then `npm run test:db -- cleanup` (planned).
 2. T-019, with the live evaluation started by the owner.
-3. T-020, then the full suite from a fresh clone.
+3. T-021, then a second live evaluation started by the owner.
+4. T-020, then the full suite from a fresh clone.
 
 ## Exit check
 Setup: a fresh clone, no AI key, following only the README. A person who has not seen the project before, if available.

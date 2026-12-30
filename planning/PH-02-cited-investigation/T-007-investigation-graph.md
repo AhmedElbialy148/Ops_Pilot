@@ -11,7 +11,7 @@ resources: ["db-migrations","lockfile"]
 owner: null
 attempt: 1
 budget: 3
-base: e7c598c
+base: a816116
 ---
 # T-007 — The agent turns evidence into validated, cited findings
 
@@ -46,7 +46,7 @@ flowchart TD
 Revert the commit. Nothing calls the graph until T-008.
 
 ## Evidence
-- Note: 2026-12-27 claimed by impl-T-007-a1 at @e7c598c (attempt 1/3) by coord-20261227-1317-afe9
+- Note: 2026-12-27 claimed by impl-T-007-a1 at @a816116 (attempt 1/3) by coord-20261227-1317-afe9
 - Note: 2026-12-27 runs alone; T-008 executes this graph
 - Note: 2026-12-27 worker result accepted at e86dd7f
 - Tests: passed @e86dd7f — unit 172 passed, db 228 passed, e2e 68 passed; lint, typecheck, build, perf clean; 0 failed, 0 skipped
