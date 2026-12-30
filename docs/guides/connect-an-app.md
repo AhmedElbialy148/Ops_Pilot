@@ -4,6 +4,29 @@ OpsPilot receives the logs of your app and opens an incident when one service lo
 
 **Know this first:** an app that sends nothing looks healthy. OpsPilot cannot tell a quiet app from one that has stopped, and it shows incidents only on its own screens.
 
+## How it works
+
+```mermaid
+flowchart LR
+  A["Your app has an error"] --> B["It sends the log to OpsPilot"]
+  B --> C{"Too many errors in a short time?"}
+  C -->|"yes"| D["OpsPilot opens an incident"]
+  C -->|"no"| E["The log is only stored"]
+```
+
+**Your app sends, and OpsPilot receives.** OpsPilot never connects to your app, its code or its database. It knows only what your app sends.
+
+Your app needs:
+
+1. Two settings on its server: the address of OpsPilot and a key.
+2. A way to send logs. For Node.js, copy one file and add a few lines. An app in any other language can send the same JSON over HTTPS, as in [step 2](#2-check-the-connection).
+3. If you like, one command in your deploy script, so that changes are listed next to failures.
+
+Two limits to plan for:
+
+- **Your app must be able to reach OpsPilot.** While OpsPilot runs only on your computer, only apps on that computer can connect. An app that is online needs an OpsPilot that is online too.
+- **Errors in a visitor's browser are not sent by themselves.** The setup below reports errors on the server. Do not send logs from the browser straight to OpsPilot, because every visitor could then read the key.
+
 ## 1. Create a project
 
 1. Sign in, open **Integrations** and choose **Connect an app**.
