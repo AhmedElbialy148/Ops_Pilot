@@ -15,6 +15,8 @@ npm ci
 npm run dev:local
 ```
 
+`npm run dev` starts only the app, with the settings in `.env.local`. If a required one is missing, it lists it and stops.
+
 Open http://localhost:3100. The first start downloads the Supabase images and can take several minutes. To stop the database, run `npx supabase stop`.
 
 Choose "Try the demo" to enter as a guest. To use the permanent owner workspace, create its account once with `npm run create-owner`, then sign in at `/sign-in`.

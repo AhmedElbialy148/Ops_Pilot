@@ -1,5 +1,9 @@
 import "server-only";
 
+const REQUIRED = [
+  "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "DATABASE_URL", "ADDRESS_HASH_SECRET",
+] as const;
+
 export class MissingSettingError extends Error {
   constructor(readonly setting: string) {
     super(`Missing setting ${setting}. See .env.example.`);
@@ -11,11 +15,14 @@ export class MissingSettingError extends Error {
  * Looked up by name on every call. Written out as process.env.NEXT_PUBLIC_..., Next.js would copy the value that
  * `next build` finds, for example in .env.local, into the build, and starting it with other settings would do nothing.
  */
-function required(name: string): string {
+function required(name: (typeof REQUIRED)[number]): string {
   const value = process.env[name];
   if (!value) throw new MissingSettingError(name);
   return value;
 }
+
+/** The names of the required settings that have no value. */
+export const missingSettings = (): string[] => REQUIRED.filter((name) => !process.env[name]);
 
 /** A whole number that may be left out. Anything else that is set is ignored. */
 function wholeNumber(name: string, usual: number): number {

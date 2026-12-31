@@ -2,7 +2,7 @@ import "server-only";
 import { adminClient, pool, transaction } from "@/server/db/privileged";
 import { describe, ProblemError } from "@/server/http/problem";
 import { clientAddress, hashAddress } from "./client-address";
-import { isRateLimited, saveSession, signInClient, signInUnavailable } from "./credentials";
+import { isRateLimited, logSignInFailure, saveSession, signInClient, signInUnavailable } from "./credentials";
 import { addRecordedExample } from "./guest-seed";
 
 const GUESTS_PER_HOUR = 5;
@@ -27,7 +27,14 @@ async function enterWorkspace(address: string | null): Promise<{ expiresAt: Date
       retryAfterSeconds: 300,
     });
   }
-  if (!data.user || !data.session) throw signInUnavailable();
+  if (!data.user || !data.session) {
+    logSignInFailure("guest", error);
+    // A setting of the Supabase project, so trying again does not help.
+    if (error?.code === "anonymous_provider_disabled") {
+      throw new ProblemError("provider_unavailable", "The demo is turned off right now.");
+    }
+    throw signInUnavailable();
+  }
 
   const userId = data.user.id;
   try {
