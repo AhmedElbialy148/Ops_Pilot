@@ -37,5 +37,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Everything except files and the routes that do not use a session.
-  matcher: ["/((?!_next/|favicon\\.ico|api/health|api/ingest/|api/session/guest).*)"],
+  matcher: ["/((?!_next/|favicon\\.ico|icon\\.svg|api/health|api/ingest/|api/session/guest).*)"],
 };
